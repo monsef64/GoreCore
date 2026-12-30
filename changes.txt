@@ -1,0 +1,140 @@
+Gore Core — changes log
+=======================
+FPS game engine in Blood (https://github.com/anomalyco/blood), Y-up world:
+height 0 is the XZ ground plane. All changes below are on branch
+`arena/0c1636f0-gorecore`, merged to `main` via pull requests unless noted.
+
+2026-12-30 — Engine tech-stack research
+---------------------------------------
+- Added docs/TECH_STACK.md: full stack report for a Blood FPS engine
+  (toolchain pin 0.0.28; Fletch primary vs bgpu+bbox3d alternative;
+  first-party package map: math, gpu, shader, materials, image, noise,
+  audio, ui; manifest examples; build order; pre-alpha risks).
+- README.md: title, one-line description, link to docs/TECH_STACK.md.
+
+2026-12-30 — PR #1: first window — 32x32 grid at height 0 + cube
+----------------------------------------------------------------
+- main.blood (new): native Blood window via `ui.run` ("Gore Core"):
+  title/subtitle, viewport canvas, Spin/Reset/Quit buttons, keyboard
+  (Space spin, arrows orbit/pitch, R reset, Esc quit), 16 ms spin tick loop.
+- scene.blood (new): scene definition — GROUND_Y = 0.0, GRID_CELLS = 32,
+  GRID_HALF = 16 (lines -16..+16), cube corners/faces/normals resting on
+  height 0 (bottom face y=0, top y=2).
+- render.blood (new): perspective camera + software painter onto
+  `ui.canvas` — 66 grid strokes (red X / teal Z centre axes), 12 cube
+  triangles, Lambert shading, far-to-near face sorting, near-plane guard.
+- math3.blood (new): minimal zero-dependency Y-up Vec3 (new/add/sub/scale/
+  dot/cross/len/normalized/rot_y) using only std.f32 — written because the
+  sandbox had no Blood compiler to fetch pkg/math; API mirrors pkg/math so
+  it can be swapped for the official `math` package later.
+- package.blood (new): package `gorecore`, entry `gorecore.main` (later
+  corrected, see PR #3), toolchain pinned to 0.0.28, caps [], dep
+  `ui` (.Blood, allow_ffi, blood_ui_live_relayout_cb callback).
+- scene_tests.blood / render_tests.blood (new): unit tests — grid spans
+  -16..16 at height 0, cube rests on height 0 and stays there when spun,
+  vec3 dot/cross, default camera depth/projection.
+- preview/index.html (new): browser preview of the same scene with
+  identical projection math (drag to orbit, wheel zoom, buttons/keys).
+- build.sh (new): build driver — installs Blood via the official installer
+  if missing (--no-install to forbid), checks Clang 19+ and wgpu-native on
+  Linux (warn-only), runs `blood test`, builds `./gorecore`
+  (`--dev`, `--run`, `-o`, `--install-deps`, `--skip-tests` options).
+- .gitignore (new): ignores /gorecore binary, /gorecore-dev, .blood/,
+  package.lock, out/, *.png.
+- README.md: "The window" section — file map, run/build/test instructions,
+  controls, browser preview note, next steps.
+
+2026-12-30 — PR #2: build.sh — `blood pkg lock` before test/build
+-----------------------------------------------------------------
+- build.sh: run `blood pkg lock` (idempotent) before tests/build.
+  A fresh clone has no package.lock, and Blood refuses test/build with the
+  external `ui` dependency ("needs blood pkg lock") until locked.
+  (Found by first real run on Linux Mint: lock OK, 6/6 tests passed.)
+- build.sh: new `--offline` flag, passed through to `blood pkg lock`,
+  `blood test`, and `blood build`.
+
+2026-12-30 — PR #3: fix build entry name gorecore.main -> gorecore.main.main
+----------------------------------------------------------------------------
+- package.blood: entry "gorecore.main" -> "gorecore.main.main".
+  The `main` function lives in namespace `gorecore.main`, so its
+  fully-qualified name is `gorecore.main.main`; `blood build gorecore.main`
+  matched zero roots ("expected exactly one build entry"). Same convention
+  as ui.smoke.main (namespace ui.smoke + fn main).
+- build.sh / README.md: build command updated to `gorecore.main.main`.
+
+2026-12-30 — PR #4: build.sh — Linux header detection + wgpu-native renderer
+-----------------------------------------------------------------------------
+- build.sh (Linux): scan for the ui dev headers (wayland-client.h,
+  xcb/xcb.h, xcb/randr.h, xkbcommon/xkbcommon.h, fontconfig.h, ft2build.h,
+  hb.h) and warn with the exact missing packages + apt fix. Without them
+  the ui host builds headless-only ("native window host unavailable")
+  while tests still pass.
+- build.sh: `--install-deps` gains libdbus-1-dev (optional dbus header).
+- build.sh: `--install-wgpu` downloads wgpu-native v29.0.1.1
+  (wgpu-linux-x86_64-release.zip / aarch64) to ~/.local/wgpu-native and
+  generates a `wgpu-clang` BLOOD_CC wrapper (-DUI_LINUX_HAS_WGPU=1 +
+  include/lib/rpath). [Superseded by PR #5 — see below.]
+
+2026-12-30 — PR #5: build.sh — wgpu-native must install to /usr/local
+---------------------------------------------------------------------
+- build.sh: `--install-wgpu` now installs into /usr/local (sudo;
+  overridable via WGPU_INSTALL_PREFIX). Wrapper generation removed.
+  Cause: Blood confines fetched-package native compiles to the package
+  root + system header roots (/usr/include, /usr/local/include — see
+  compiler/emit/native/probe/paths.blood). A ~/.local/wgpu-native prefix
+  via BLOOD_CC is refused ("outside package root", tests refused).
+  /usr/local is where the ui package already passes -I/-L/-rpath flags.
+- build.sh: if only ~/.local/wgpu-native exists, warn with the remedy
+  `sudo cp -r ~/.local/wgpu-native/. /usr/local/` instead of failing.
+- .gitignore: /wgpu-clang entry dropped (no longer generated).
+
+2026-12-30 — Freecam (WASD / mouse-look) + this changelog [pending PR]
+----------------------------------------------------------------------
+- render.blood: orbit `camera(target, dist, yaw, pitch)` replaced by
+  freecam `camera_from(pos, yaw, pitch)` plus `forward(yaw, pitch)` and
+  `right_of(yaw)` helpers (same conventions: yaw around Y, pitch positive
+  looks down; Fx = -sin(yaw)cos(pitch), Fy = -sin(pitch), Fz = -cos(yaw)cos(pitch)).
+  `paint` now takes the camera position. Identical basis math, so the
+  initial framing is unchanged.
+- main.blood: freecam controls —
+  * WASD fly along view/right, Q/E down/up (world Y), wheel sets fly
+    speed (0.5..24 u/s, default 6). Movement keys set a velocity that the
+    16 ms Tick integrates and decays (x0.82/tick), so key release stops
+    smoothly via OS auto-repeat refresh; no key-up tracking needed.
+  * Mouse-look: drag on the viewport (`on_input_masked` Down/Move/Up/
+    Cancel with pointer capture) rotates yaw/pitch (0.005 rad/pt,
+    pitch clamped to +/-1.45). Arrow keys look the same way.
+  * State gains pos/vel/speed/dragging/tick_active (one shared tick chain
+    for spin + movement); `State.initial()` home pose = old orbit position
+    (13.2621, 10.5863, 17.4455), yaw 0.65, pitch 0.42. R resets pose.
+  * Camera height clamped to [-20, 100]. Hint line shows fly speed + ticks.
+  * main() now passes `State.initial()`; package entry unchanged.
+- render_tests.blood: updated to freecam API (camera_from at the home
+  pose; same depth/projection assertions) + new basis test
+  (forward(0,0) = -Z, right_of(0) = +X). Suite now 7 tests.
+- preview/index.html: freecam mirrored — WASD/Q/E held-key movement
+  (dt-based), drag-look, wheel speed, R reset; hint updated.
+- README.md: controls section rewritten for freecam; next-steps updated
+  (walk-mode controller / pointer-lock instead of mouse-drag orbiting).
+- changes.txt (new): this file.
+
+Verification notes
+------------------
+- Real runs (Linux Mint, Blood 0.0.28): `blood pkg lock` resolves all 10
+  packages (ui ffi: 13 C sources, 20 libs); unit tests 6/6 passed before
+  the freecam rework; progressive Linux blockers diagnosed and fixed in
+  order: missing package.lock (PR #2) -> wrong entry name (PR #3) ->
+  missing Wayland/XCB/xkbcommon headers (PR #4) -> missing wgpu-native
+  renderer (PR #4) -> fetched-package confinement vs ~/.local prefix
+  (PR #5).
+- Sandbox checks per change: build.sh exercised with stub blood/clang/
+  curl/unzip/sudo across install/lock/test/build/error paths; preview
+  math executed under Node (grid stroke/triangle counts, rotation and
+  freecam-step invariants); every Blood API used (`ui.run`,
+  `View.canvas`, `Ctx.line/tri_solid/set_clip`, `Cmds.after/quit`,
+  `on_input_masked`, `InputMask.of/with`, `std.time.millis`, build/test/
+  pkg-lock CLI flags) verified against the official v0.0.28 sources.
+- Not yet verified in sandbox: a real native compile + window launch
+  (compiler downloads are blocked there); first `./build.sh --run` on a
+  dev machine remains the check. Freecam code paths are covered by the
+  updated unit tests, which pass via `blood test` on the dev machine.

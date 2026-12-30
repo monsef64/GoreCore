@@ -1,20 +1,70 @@
 /// Gore Core - a Blood FPS engine (early viewport).
 ///
 /// Opens a window showing the first Gore Core scene: a 32 x 32 grid on the
-/// height-0 plane with a cube resting at the origin, an orbiting camera, and
-/// a spinning-cube toggle. Run it with `blood run` (see README.md).
+/// height-0 plane with a cube resting at the origin. The camera is a freecam:
+/// WASD + Q/E fly, drag the mouse to look, the wheel sets fly speed, and the
+/// arrow keys look too. Run it with `blood run` (see README.md).
 namespace gorecore.main
 
 @derive(Copy, Eq)
-pub enum Msg { Tick, ToggleSpin, ResetView, YawLeft, YawRight, PitchUp, PitchDown, Quit }
+pub enum Msg {
+    Tick
+    ToggleSpin
+    ResetView
+    YawLeft
+    YawRight
+    PitchUp
+    PitchDown
+    GoForward
+    GoBack
+    GoLeft
+    GoRight
+    GoUp
+    GoDown
+    LookDown(f32, f32)
+    LookMove(f32, f32)
+    LookUp
+    Wheel(f32)
+    Quit
+}
 
 @derive(Copy)
 pub struct State {
-    yaw: f32 = 0.65
-    pitch: f32 = 0.42
-    angle: f32 = 0.6
-    spinning: bool = false
-    ticks: u64 = 0
+    pos: gorecore.math3.Vec3
+    vel: gorecore.math3.Vec3
+    yaw: f32
+    pitch: f32
+    angle: f32
+    spinning: bool
+    ticks: u64
+    speed: f32
+    last_x: f32
+    last_y: f32
+    dragging: bool
+    tick_active: bool
+}
+
+/// Home camera: the old orbit position (24 units from (0, 0.8, 0) at yaw
+/// 0.65, pitch 0.42), so the first frame frames the scene exactly as before.
+pub fn State.initial() -> gorecore.main.State {
+    gorecore.main.State {
+        pos: gorecore.math3.Vec3.new(13.2621, 10.5863, 17.4455)
+        vel: gorecore.math3.Vec3.new(0.0, 0.0, 0.0)
+        yaw: 0.65
+        pitch: 0.42
+        angle: 0.6
+        spinning: false
+        ticks: 0u64
+        speed: 6.0
+        last_x: 0.0
+        last_y: 0.0
+        dragging: false
+        tick_active: false
+    }
+}
+
+fn clamp_pitch(p: f32) -> f32 {
+    if p > 1.45 { 1.45 } else if p < -1.45 { -1.45 } else { p }
 }
 
 fn draw(s: gorecore.main.State, mut v: ui.View<gorecore.main.Msg>) {
@@ -28,11 +78,33 @@ fn draw(s: gorecore.main.State, mut v: ui.View<gorecore.main.Msg>) {
         v.key(ui.KeyIn.Right, ui.Mods {}, Msg.YawRight)
         v.key(ui.KeyIn.Up, ui.Mods {}, Msg.PitchUp)
         v.key(ui.KeyIn.Down, ui.Mods {}, Msg.PitchDown)
+        v.key(ui.KeyIn.Char { ch: 119u32 }, ui.Mods {}, Msg.GoForward)
+        v.key(ui.KeyIn.Char { ch: 97u32 }, ui.Mods {}, Msg.GoLeft)
+        v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods {}, Msg.GoBack)
+        v.key(ui.KeyIn.Char { ch: 100u32 }, ui.Mods {}, Msg.GoRight)
+        v.key(ui.KeyIn.Char { ch: 113u32 }, ui.Mods {}, Msg.GoDown)
+        v.key(ui.KeyIn.Char { ch: 101u32 }, ui.Mods {}, Msg.GoUp)
         v.text("title", "GORE CORE", v.style(ui.Style { font: ui.Font { scale: 1.8, face: ui.FACE_USER } }))
-        v.text("subtitle", "32 x 32 grid at height 0 - cube resting at the origin", ui.StyleId.none())
+        v.text("subtitle", "32 x 32 grid at height 0 - cube resting at the origin - freecam", ui.StyleId.none())
         v.canvas("viewport", ui.Size { w: gorecore.render.VIEW_W, h: gorecore.render.VIEW_H }) { mut c, _ =>
-            gorecore.render.paint(s.yaw, s.pitch, s.angle, mut c)
+            gorecore.render.paint(s.pos, s.yaw, s.pitch, s.angle, mut c)
         }
+        // Drag to look (pointer capture latches on Down), wheel sets fly speed.
+        v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Up).with(.Cancel).with(.Wheel), |move e| {
+            if e.kind is .Down { button: .Left, .. } {
+                ui.Reply.Send(Msg.LookDown(e.x, e.y))
+            } else if e.kind is .Move {
+                if s.dragging { ui.Reply.Send(Msg.LookMove(e.x, e.y)) } else { ui.Reply.Pass }
+            } else if e.kind is .Up { button: .Left } {
+                ui.Reply.Send(Msg.LookUp)
+            } else if e.kind is .Cancel {
+                ui.Reply.Send(Msg.LookUp)
+            } else if e.kind is .Wheel { dy, .. } {
+                ui.Reply.Send(Msg.Wheel(dy))
+            } else {
+                ui.Reply.Pass
+            }
+        })
         v.row("controls", ui.Box { gap: 8.0 }) { mut v =>
             if s.spinning {
                 v.button("spin", "Stop spin (Space)", Msg.ToggleSpin)
@@ -42,42 +114,75 @@ fn draw(s: gorecore.main.State, mut v: ui.View<gorecore.main.Msg>) {
             v.button("reset", "Reset camera (R)", Msg.ResetView)
             v.button("quit", "Quit (Esc)", Msg.Quit)
         }
-        v.text("hint", "Left/Right arrows orbit - Up/Down pitch - ${s.ticks} ticks", ui.StyleId.none())
+        v.text("hint", "WASD fly - Q/E down/up - drag or arrows to look - wheel: speed ${s.speed} u/s - ${s.ticks} ticks", ui.StyleId.none())
     }
 }
 
 fn on(mut s: gorecore.main.State, move msg: gorecore.main.Msg, move cmds: ui.Cmds<gorecore.main.Msg>) -> ui.Cmds<gorecore.main.Msg> {
     match msg {
         .Quit => cmds.quit()
-        .ToggleSpin => {
-            s.spinning = !s.spinning
-            if s.spinning { cmds.after(std.time.millis(16), .Tick) }
-        }
+        .ToggleSpin => s.spinning = !s.spinning
         .Tick => {
             if s.spinning {
                 s.angle += 0.012
                 s.ticks += 1u64
-                cmds.after(std.time.millis(16), .Tick)
             }
+            if s.vel.len() > 0.001 {
+                let np = s.pos.add(s.vel.scale(0.016))
+                let ny: f32 = if np.y < -20.0 { -20.0 } else if np.y > 100.0 { 100.0 } else { np.y }
+                s.pos = gorecore.math3.Vec3.new(np.x, ny, np.z)
+                s.vel = s.vel.scale(0.82)
+            }
+            s.tick_active = false
         }
+        // Movement keys (auto-repeat while held) set the velocity; Tick
+        // integrates it and decays it, so releasing a key stops within a
+        // few ticks with no key-up tracking needed.
+        .GoForward => s.vel = gorecore.render.forward(s.yaw, s.pitch).scale(s.speed)
+        .GoBack => s.vel = gorecore.render.forward(s.yaw, s.pitch).scale(-s.speed)
+        .GoLeft => s.vel = gorecore.render.right_of(s.yaw).scale(-s.speed)
+        .GoRight => s.vel = gorecore.render.right_of(s.yaw).scale(s.speed)
+        .GoUp => s.vel = gorecore.math3.Vec3.new(0.0, s.speed, 0.0)
+        .GoDown => s.vel = gorecore.math3.Vec3.new(0.0, -s.speed, 0.0)
         .YawLeft => s.yaw += 0.12
         .YawRight => s.yaw -= 0.12
-        .PitchUp => {
-            s.pitch += 0.06
-            if s.pitch > 1.35 { s.pitch = 1.35 }
+        .PitchUp => s.pitch = clamp_pitch(s.pitch - 0.06)
+        .PitchDown => s.pitch = clamp_pitch(s.pitch + 0.06)
+        .LookDown(x, y) => {
+            s.dragging = true
+            s.last_x = x
+            s.last_y = y
         }
-        .PitchDown => {
-            s.pitch -= 0.06
-            if s.pitch < 0.08 { s.pitch = 0.08 }
+        .LookMove(x, y) => {
+            if s.dragging {
+                s.yaw -= (x - s.last_x) * 0.005
+                s.pitch = clamp_pitch(s.pitch + (y - s.last_y) * 0.005)
+                s.last_x = x
+                s.last_y = y
+            }
+        }
+        .LookUp => s.dragging = false
+        .Wheel(dy) => {
+            s.speed = if dy < 0.0 { s.speed * 1.15 } else { s.speed * 0.87 }
+            if s.speed < 0.5 { s.speed = 0.5 }
+            if s.speed > 24.0 { s.speed = 24.0 }
         }
         .ResetView => {
-            s.yaw = 0.65
-            s.pitch = 0.42
+            let home = gorecore.main.State.initial()
+            s.pos = home.pos
+            s.yaw = home.yaw
+            s.pitch = home.pitch
+            s.vel = home.vel
         }
+    }
+    // One shared 16 ms tick chain drives cube spin and camera motion.
+    if !s.tick_active && (s.spinning || s.vel.len() > 0.01) {
+        s.tick_active = true
+        cmds.after(std.time.millis(16), .Tick)
     }
     move cmds
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost } { ui.run("Gore Core", 960.0, 760.0, State {}, draw, on) }
+    provide { ui.WindowHost } { ui.run("Gore Core", 960.0, 760.0, State.initial(), draw, on) }
 }
