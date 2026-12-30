@@ -31,7 +31,7 @@ you can spin.
 
 `build.sh` installs Blood 0.0.28 via the official installer if it is missing
 (use `--no-install` to forbid downloads), checks the platform requirements,
-runs `blood test`, and builds `gorecore.main`. On Linux the `ui` package also
+runs `blood test`, and builds `gorecore.main.main`. On Linux the `ui` package also
 needs Clang 19+ (or a `BLOOD_CC` wrapper pointing at one), a Vulkan driver,
 wgpu-native v29, and the Wayland/XCB/xkbcommon/FreeType/HarfBuzz/Fontconfig
 development packages. Without `build.sh`, the manual equivalents are:
@@ -39,7 +39,7 @@ development packages. Without `build.sh`, the manual equivalents are:
 ```sh
 blood run                 # opens the Gore Core window
 blood test                # scene + camera unit tests
-blood build gorecore.main -o gorecore   # standalone binary
+blood build gorecore.main.main -o gorecore   # standalone binary
 ```
 
 Controls: **Space** spin cube on/off · **Left/Right** orbit · **Up/Down** pitch ·

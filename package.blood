@@ -3,7 +3,7 @@
 /// docs/TECH_STACK.md.
 Package {
     name: "gorecore"
-    entry: "gorecore.main"
+    entry: "gorecore.main.main"
     toolchain: "0.0.28"
     caps: []
     deps: [
