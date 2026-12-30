@@ -185,7 +185,7 @@ struct Gpu {
     bind_group: wgpu::BindGroup,
     uniform_buffer: wgpu::Buffer,
     // Kept alive for its view's lifetime; recreated on resize.
-    depth_texture: wgpu::Texture,
+    _depth_texture: wgpu::Texture,
     depth_view: wgpu::TextureView,
 }
 
@@ -259,7 +259,7 @@ impl Gpu {
         };
         surface.configure(&device, &config);
 
-        let (depth_texture, depth_view) = create_depth(&device, config.width, config.height);
+        let (_depth_texture, depth_view) = create_depth(&device, config.width, config.height);
 
         // One shared MVP uniform + bind group for both pipelines.
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -360,7 +360,7 @@ impl Gpu {
             tri_pipeline,
             bind_group,
             uniform_buffer,
-            depth_texture,
+            _depth_texture,
             depth_view,
         }
     }
@@ -373,7 +373,7 @@ impl Gpu {
         self.config.height = size.height;
         self.surface.configure(&self.device, &self.config);
         let (texture, view) = create_depth(&self.device, size.width, size.height);
-        self.depth_texture = texture;
+        self._depth_texture = texture;
         self.depth_view = view;
     }
 
@@ -462,11 +462,9 @@ struct App {
 }
 
 fn axis(positive: bool, negative: bool) -> f32 {
-    if positive {
-        1.0
-    } else {
-        0.0
-    } - if negative { 1.0 } else { 0.0 }
+    let p = if positive { 1.0 } else { 0.0 };
+    let n = if negative { 1.0 } else { 0.0 };
+    p - n
 }
 
 impl App {
