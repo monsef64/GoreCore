@@ -164,8 +164,8 @@ if [ "$SKIP_TESTS" = 0 ]; then
     blood test "$MODE_FLAG" "${OFFLINE_FLAG[@]}"
 fi
 
-log "Building gorecore.main ($MODE) -> $OUT"
-blood build gorecore.main "$MODE_FLAG" -o "$OUT" "${OFFLINE_FLAG[@]}"
+log "Building gorecore.main.main ($MODE) -> $OUT"
+blood build gorecore.main.main "$MODE_FLAG" -o "$OUT" "${OFFLINE_FLAG[@]}"
 chmod +x "$OUT" 2>/dev/null || true
 
 log "Built $OUT ($(du -h "$OUT" 2>/dev/null | cut -f1))"
