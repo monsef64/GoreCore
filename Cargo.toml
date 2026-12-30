@@ -1,0 +1,12 @@
+[package]
+name = "gorecore"
+version = "0.2.0"
+edition = "2021"
+description = "GoreCore - a small Y-up 3D sandbox: height-0 grid + cube with a freecam (Rust/wgpu port of the original Blood prototype)"
+license = "MIT"
+
+[dependencies]
+wgpu = "22"
+winit = "0.30"
+pollster = "0.3"
+bytemuck = "1"
