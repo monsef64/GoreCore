@@ -222,6 +222,11 @@ Verification notes
   (compiler downloads are blocked there); first `./build.sh --run` on a
   dev machine remains the check. Freecam code paths are covered by the
   updated unit tests, which pass via `blood test` on the dev machine.
+- First real compile (2026-12-30, Linux Mint): one error only —
+  winit 0.30.13's `EventLoop::new()` is fallible (returns
+  `Result<EventLoop, EventLoopError>`); fixed with `expect()` in
+  `main()`. The library (all wgpu/winit glue in `src/main.rs` outside
+  `main()`, plus `math3`/`scene`/`render`) type-checked clean.
 - Rust port (2026-12-30): no rustc/cargo (and no crates.io) in the
   sandbox, so the crate could not be compiled there. Instead: wgpu
   v22.1.0 and winit v0.30.13 sources were fetched from GitHub and every

@@ -676,7 +676,9 @@ impl ApplicationHandler for App {
 }
 
 fn main() {
-    let event_loop = EventLoop::new();
+    // winit 0.30: creating the platform event loop can fail (no display
+    // connection etc.), so `EventLoop::new()` returns a Result.
+    let event_loop = EventLoop::new().expect("failed to create the event loop");
     let mut app = App::new();
     event_loop
         .run_app(&mut app)
