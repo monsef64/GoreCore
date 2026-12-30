@@ -114,7 +114,7 @@ install_linux_deps() {
     fi
     $sudo apt-get install -y libwayland-dev libxkbcommon-dev libxcb1-dev \
         libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev \
-        libvulkan1 mesa-vulkan-drivers
+        libdbus-1-dev libvulkan1 mesa-vulkan-drivers
 }
 
 check_platform() {
@@ -134,6 +134,21 @@ check_platform() {
                 && [ ! -e /usr/local/lib/libwgpu_native.so ] \
                 && [ ! -e "$HOME/.local/wgpu-native/lib/libwgpu_native.so" ]; then
                 warn "wgpu-native v29 not found in /usr/local/lib or ~/.local/wgpu-native/lib. The build can still succeed, but opening the window needs it (ui.run returns 2). See the ui package README for the BLOOD_CC wrapper setup."
+            fi
+            # The ui Linux host compiles only the pieces whose headers exist
+            # (__has_include): without Wayland/XCB/xkbcommon/FreeType/HarfBuzz/
+            # Fontconfig headers it builds 'headless-only' and the window host
+            # is unavailable at runtime, even though the build succeeds.
+            local missing=""
+            [ -e /usr/include/wayland-client.h ] || missing="$missing libwayland-dev"
+            [ -e /usr/include/xkbcommon/xkbcommon.h ] || missing="$missing libxkbcommon-dev"
+            [ -e /usr/include/xcb/xcb.h ] || missing="$missing libxcb1-dev"
+            [ -e /usr/include/xcb/randr.h ] || missing="$missing libxcb-randr0-dev"
+            [ -e /usr/include/fontconfig/fontconfig.h ] || missing="$missing libfontconfig1-dev"
+            [ -e /usr/include/freetype2/ft2build.h ] || missing="$missing libfreetype-dev"
+            [ -e /usr/include/harfbuzz/hb.h ] || missing="$missing libharfbuzz-dev"
+            if [ -n "$missing" ]; then
+                warn "ui Linux dev headers missing:$missing — without them the build is headless-only ('native window host unavailable'). Fix: sudo apt install$missing (or ./build.sh --install-deps), then rebuild."
             fi
             ;;
         Darwin)
