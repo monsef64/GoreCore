@@ -1,7 +1,6 @@
-# Blood build artifacts
+# Rust build artifacts
+/target/
 /gorecore
 /gorecore-dev
-.blood/
-package.lock
 out/
 *.png

@@ -1,66 +1,67 @@
 # GoreCore
 
-FPS game engine written in [Blood](https://github.com/anomalyco/blood). Y-up world:
+FPS game engine written in **Rust** (wgpu + winit). Y-up world:
 height 0 is the XZ ground plane.
+
+> GoreCore began as a Blood prototype and was ported to Rust on
+> 2026-12-30 — see `changes.txt` for the full history. The Blood-era
+> ecosystem research is kept in `docs/TECH_STACK.md` (marked superseded).
 
 ## The window: height-0 grid + cube
 
-The first milestone is a native Blood window (`gorecore.main`) showing a
-**32×32 grid on the height-0 plane** with a **2×2×2 cube resting at the origin** —
-a freecam (WASD + mouse-look), red/teal centre axes, and a Lambert-shaded cube
-you can spin.
+A native Rust window showing a **32×32 grid on the height-0 plane** with a
+**2×2×2 cube resting at the origin** — a freecam (WASD + pointer-lock
+mouse-look), red/teal centre axes, and a Lambert-shaded cube you can spin.
+Rendering is GPU-driven (wgpu): the grid is a line list and the cube is
+depth-tested triangles, so hardware clipping and the depth buffer replaced
+the Blood version's CPU software painter entirely.
 
 | File | What it is |
 |---|---|
-| `main.blood` | Window, title/controls, keyboard input, spin tick loop (`ui.run`) |
-| `render.blood` | Perspective camera + software painter onto `ui.canvas` (66 grid strokes, 12 cube triangles) |
-| `scene.blood` | The scene: 32×32 grid definition (`GROUND_Y = 0.0`) and cube geometry |
-| `math3.blood` | Small Y-up `Vec3` math (dot/cross/rotate-around-Y) |
-| `scene_tests.blood`, `render_tests.blood` | `blood test` unit tests |
-| `preview/index.html` | Browser preview using the identical projection math |
-| `package.blood` | Package manifest (toolchain pinned to Blood `0.0.28`) |
+| `src/main.rs` | Window + input + wgpu renderer (winit `ApplicationHandler`, real pointer lock) |
+| `src/render.rs` | Freecam (`yaw`/`pitch`), view/projection matrices, Lambert shading, vertex building (66 grid segments, 12 cube triangles) |
+| `src/scene.rs` | The scene: 32×32 grid definition (`GROUND_Y = 0.0`), cube geometry, sRGB colours |
+| `src/math3.rs` | Y-up `Vec3` math + column-major `Mat4` |
+| `Cargo.toml` | Package manifest (wgpu 22, winit 0.30, pollster, bytemuck) |
+| `build.sh` | cargo wrapper: test + build, `--dev` / `--run` / `-o` |
 
-### Run the native window
+### Run it
+
+Requirements: a Rust stable toolchain (via [rustup](https://rustup.rs))
+and a GPU with a Vulkan driver (Mesa on Linux Mint works). wgpu falls
+back to OpenGL if no Vulkan adapter is present, so the old
+wgpu-native/Clang setup from the Blood era is no longer needed.
 
 ```sh
-./build.sh                # tests + optimized build -> ./gorecore
-./build.sh --dev          # debug build -> ./gorecore-dev
+./build.sh                # cargo test + release build -> ./gorecore
 ./build.sh --run          # build and launch the window
-./build.sh --install-deps # Linux: apt-install Clang 19 + ui dev libraries
+./build.sh --dev          # debug build -> ./gorecore-dev
 ```
 
-`build.sh` installs Blood 0.0.28 via the official installer if it is missing
-(use `--no-install` to forbid downloads), checks the platform requirements,
-runs `blood test`, and builds `gorecore.main.main`. On Linux the `ui` package also
-needs Clang 19+ (or a `BLOOD_CC` wrapper pointing at one), a Vulkan driver,
-wgpu-native v29, and the Wayland/XCB/xkbcommon/FreeType/HarfBuzz/Fontconfig
-development packages. Without `build.sh`, the manual equivalents are:
+Or directly:
 
 ```sh
-blood run                 # opens the Gore Core window
-blood test                # scene + camera unit tests
-blood build gorecore.main.main -o gorecore   # standalone binary
+cargo run --release       # opens the Gore Core window
+cargo test                # 17 unit tests (math, scene, camera, shading)
 ```
 
-Freecam controls: **click viewport** to capture the mouse · **WASD** fly · **Q/E** down/up ·
-**Esc** release capture (again to quit) · **arrow keys** also look · **wheel** fly speed ·
-**Space** spin cube on/off · **R** reset camera. (The spin toggle button does the same as Space.)
-
-### Browser preview
-
-Open `preview/index.html` in a browser (or serve the repo, e.g.
-`python3 -m http.server`). It draws the exact same scene with the same camera
-math — drag to look, WASD to fly, wheel for speed. Note the native window is the real build;
-the preview exists so the scene can be eyeballed anywhere.
+Freecam controls: **click window** to capture the mouse (real OS pointer
+lock) · **WASD** fly · **Q/E** down/up · **Esc** release capture (again to
+quit) · **arrow keys** also look · **wheel** fly speed ·
+**Space** spin cube on/off · **R** reset camera.
 
 ## Engine stack
 
-- [Tech stack & packages](docs/TECH_STACK.md) — toolchain, engines (Fletch / bgpu + bbox3d), first-party package map, `package.blood` manifests, and build order.
+- Rust 2021 + [wgpu](https://github.com/gfx-rs/wgpu) 22 (Vulkan/OpenGL) +
+  [winit](https://github.com/rust-windowing/winit) 0.30 — a real GPU
+  pipeline instead of the Blood `ui.canvas` painter (which capped at
+  256 strokes / 128 triangles and had no pointer lock).
+- Historical Blood research: [docs/TECH_STACK.md](docs/TECH_STACK.md).
 
 ## Next steps
 
-- Segment clipping at the near plane (grid lines currently pop out when an endpoint crosses behind the camera).
-- Walk-mode FPS controller (gravity/collision on the height-0 plane) built on the freecam;
-  pointer-lock mouselook if the `ui` host gains it.
-- Replace the `ui.canvas` software painter (256-stroke / 128-triangle box limits)
-  with the GPU renderer (`bgpu` + `bbox3d`) from the tech-stack doc.
+- Walk-mode FPS controller (gravity/collision on the height-0 plane)
+  built on the freecam — the pointer-lock mouse-look is already in place.
+- Textures/materials and more entities: the renderer is a plain
+  vertex-buffer pipeline now, so these are additive.
+- A HUD overlay (e.g. egui) for speed/spin state and engine stats.

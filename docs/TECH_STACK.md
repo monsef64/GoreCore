@@ -1,5 +1,9 @@
 # GoreCore — Tech Stack & Packages (Blood)
 
+> **Superseded (2026-12-30):** GoreCore was ported from Blood to Rust
+> (wgpu + winit). This report is kept as historical research into the
+> Blood ecosystem; see `README.md` and `changes.txt` for the current stack.
+
 Target: a native + browser FPS game engine written in [Blood](https://github.com/anomalyco/blood) (Anomaly's pre-alpha systems language: compile-time ownership, no GC, typed `needs`/`provide` effects, capability grants, incremental `blood check`/`blood test`).
 
 Current toolchain at time of writing: **Blood v0.0.28** (2026-12-30). Blood is pre-alpha with no backward compatibility before 1.0 — **pin the compiler and every Git dependency**.

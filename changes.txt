@@ -145,6 +145,49 @@ mouse capture needed an Esc release, and grid lines sometimes disappeared.
   visible part at depth >= 0.75; both-behind returns None). Suite: 8 tests.
 - README.md: controls updated (click capture / Esc release).
 
+2026-12-30 — Ported from Blood to Rust (wgpu + winit) [pending PR]
+------------------------------------------------------------------------------------------
+The engine is no longer written in Blood. The entire Blood implementation
+(main.blood, render.blood, scene.blood, math3.blood, *_tests.blood,
+package.blood, preview/index.html) is deleted, replaced by a Cargo
+project. Same scene, same camera, same controls — new implementation:
+
+- Cargo.toml: package "gorecore" 0.2.0, edition 2021; wgpu 22, winit
+  0.30, pollster 0.3, bytemuck 1.
+- src/math3.rs: Vec3 port (dot/cross/rot_y/normalized) + column-major
+  Mat4 (perspective_rh with [0,1] depth, the wgpu clip convention).
+- src/scene.rs: scene data port — 32x32 grid (half 16, ground height 0),
+  cube corners/faces/normals, sRGB colours (minor (56,70,96), X axis
+  (216,84,70), Z axis (70,198,166), cube base (232,84,56)).
+- src/render.rs: freecam/camera port (forward/right_of/camera_from,
+  home view (13.2621,10.5863,17.4455) yaw 0.65 pitch 0.42, 55-degree
+  FOV) building GPU vertex buffers: 66 grid segments + 12 Lambert cube
+  triangles. The Blood CPU near-plane clipping (clip_segment) and
+  painter's sort are GONE: wgpu hardware clipping and the depth buffer
+  do both jobs. Colours convert sRGB -> linear at build time; the clear
+  colour is the Blood dark-theme background 0x111113.
+- src/main.rs: winit ApplicationHandler + wgpu renderer. Identical
+  controls to the Blood build, with real OS pointer lock now (click to
+  capture, Esc release, Esc again quits — winit cursor grab Locked,
+  Confined fallback; Blood's ui host had no pointer lock, capture there
+  was logical). Held-key WASD/QE flight (normalized diagonals, height
+  clamp [-20,100]), mouse-look via device-event deltas at Blood's
+  0.005 rad/count, arrow-key look as held rates, wheel speed
+  x1.15/x0.87 clamped [0.5,24], Space spin (0.75 rad/s = Blood's
+  0.012 rad per 16 ms tick), R reset, pitch clamp +-1.45. Resize and
+  swapchain-lost handled. No wgpu-native install needed: the Rust wgpu
+  crate talks to Vulkan directly (OpenGL fallback included) — the
+  /usr/local wgpu-native dance from PRs #4/#5 is obsolete.
+- build.sh rewritten around cargo (test + build; --dev/--release/
+  --run/--skip-tests/-o kept, Blood/Clang/wgpu-native flags dropped).
+  .gitignore: /target/ replaces the Blood artifact rules.
+- Tests: 17 unit tests under `cargo test` (math3 6, scene 3,
+  render 8). The Blood clip_segment test's intent is replaced by a
+  view-projection frustum test (origin lands inside NDC at home view).
+- README.md rewritten for Rust; docs/TECH_STACK.md marked superseded
+  (kept as Blood-ecosystem research history).
+- preview/index.html removed: `cargo run` replaces it.
+
 Verification notes
 ------------------
 - Real runs (Linux Mint, Blood 0.0.28): `blood pkg lock` resolves all 10
@@ -165,3 +208,13 @@ Verification notes
   (compiler downloads are blocked there); first `./build.sh --run` on a
   dev machine remains the check. Freecam code paths are covered by the
   updated unit tests, which pass via `blood test` on the dev machine.
+- Rust port (2026-12-30): no rustc/cargo (and no crates.io) in the
+  sandbox, so the crate could not be compiled there. Instead: wgpu
+  v22.1.0 and winit v0.30.13 sources were fetched from GitHub and every
+  API used (instance/adapter/device creation, pipelines, render pass,
+  ApplicationHandler, keyboard/mouse/cursor-grab events) was checked
+  against them; every pure-logic test expectation (home depth 24.33,
+  frustum projection, basis orthonormality, Lambert top/bottom ratio)
+  was mirrored numerically in Python and passed; build.sh exercised
+  with a stub cargo across all flag/error paths. First `cargo test` +
+  `./build.sh --run` on the dev machine remains the compile check.
