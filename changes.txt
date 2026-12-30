@@ -188,6 +188,20 @@ project. Same scene, same camera, same controls — new implementation:
   (kept as Blood-ecosystem research history).
 - preview/index.html removed: `cargo run` replaces it.
 
+2026-12-30 — Linux-only: Vulkan backend, linux-gated deps [pending PR]
+------------------------------------------------------------------------------
+Per request ("just Linux, no web"): GoreCore targets Linux explicitly
+and nothing else.
+
+- src/main.rs: wgpu instance backends PRIMARY|GL -> VULKAN only. The
+  OpenGL fallback is dropped (a Vulkan driver is required; Mesa on
+  Linux Mint provides one). Adapter-missing error message updated.
+- Cargo.toml: all dependencies moved under
+  [target.'cfg(target_os = "linux")'.dependencies] — building for any
+  non-Linux target now fails by design. There is no web/wasm target
+  anywhere in the project; wgpu is used purely as a native Vulkan API.
+- README.md: Linux-only statement; requirements/stack updated.
+
 Verification notes
 ------------------
 - Real runs (Linux Mint, Blood 0.0.28): `blood pkg lock` resolves all 10

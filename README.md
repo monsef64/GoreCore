@@ -1,6 +1,7 @@
 # GoreCore
 
-FPS game engine written in **Rust** (wgpu + winit). Y-up world:
+FPS game engine written in **Rust** for **Linux** (native Vulkan via
+wgpu + winit — no web/wasm target). Y-up world:
 height 0 is the XZ ground plane.
 
 > GoreCore began as a Blood prototype and was ported to Rust on
@@ -27,10 +28,10 @@ the Blood version's CPU software painter entirely.
 
 ### Run it
 
-Requirements: a Rust stable toolchain (via [rustup](https://rustup.rs))
-and a GPU with a Vulkan driver (Mesa on Linux Mint works). wgpu falls
-back to OpenGL if no Vulkan adapter is present, so the old
-wgpu-native/Clang setup from the Blood era is no longer needed.
+**Linux only.** Requirements: a Rust stable toolchain (via
+[rustup](https://rustup.rs)) and a GPU with a Vulkan driver (Mesa on
+Linux Mint works). The old wgpu-native/Clang setup from the Blood era
+is no longer needed.
 
 ```sh
 ./build.sh                # cargo test + release build -> ./gorecore
@@ -52,7 +53,8 @@ quit) · **arrow keys** also look · **wheel** fly speed ·
 
 ## Engine stack
 
-- Rust 2021 + [wgpu](https://github.com/gfx-rs/wgpu) 22 (Vulkan/OpenGL) +
+- Rust 2021 + [wgpu](https://github.com/gfx-rs/wgpu) 22 (Linux native,
+  Vulkan backend only) +
   [winit](https://github.com/rust-windowing/winit) 0.30 — a real GPU
   pipeline instead of the Blood `ui.canvas` painter (which capped at
   256 strokes / 128 triangles and had no pointer lock).
