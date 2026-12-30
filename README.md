@@ -42,9 +42,9 @@ blood test                # scene + camera unit tests
 blood build gorecore.main.main -o gorecore   # standalone binary
 ```
 
-Freecam controls: **WASD** fly · **Q/E** down/up · **drag mouse** or **arrow keys** to look ·
-**wheel** fly speed · **Space** spin cube on/off · **R** reset camera · **Esc** quit.
-(The spin toggle button does the same as Space.)
+Freecam controls: **click viewport** to capture the mouse · **WASD** fly · **Q/E** down/up ·
+**Esc** release capture (again to quit) · **arrow keys** also look · **wheel** fly speed ·
+**Space** spin cube on/off · **R** reset camera. (The spin toggle button does the same as Space.)
 
 ### Browser preview
 

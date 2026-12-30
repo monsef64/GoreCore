@@ -118,11 +118,38 @@ height 0 is the XZ ground plane. All changes below are on branch
   (walk-mode controller / pointer-lock instead of mouse-drag orbiting).
 - changes.txt (new): this file.
 
+2026-12-30 — Input responsiveness, mouse capture (Esc), near-plane clipping [pending PR]
+------------------------------------------------------------------------------------------
+Reported on Linux Mint after the freecam build: input felt unresponsive,
+mouse capture needed an Esc release, and grid lines sometimes disappeared.
+
+- Input responsiveness (main.blood): movement no longer relies on OS key
+  auto-repeat refreshing a decaying velocity (that stalls ~0.4 s after
+  press, before repeat starts). WASD/Q/E are now tracked as held keys via
+  Key/KeyUp on the focused viewport (`on_input_masked` + `cmds.focus` on
+  capture); the 16 ms Tick applies full speed every tick while held and
+  stops the tick after release. Non-movement keys pass through to the
+  window shortcuts (arrows/Space/R/Esc).
+- Mouse capture (main.blood, preview): click viewport toggles capture;
+  while captured, mouse motion rotates the view without holding a button
+  (the ui host has no OS pointer-lock). Esc releases capture (clears held
+  keys + focus); Esc again quits. Clicking again or window blur also
+  releases. (State field `dragging` -> `capturing`; velocity field replaced
+  by six held_* flags; Msg gains KeyDown/KeyUp/EscapePressed/LookBlur,
+  drops Go*.)
+- Near-plane clipping (render.blood, preview): grid segments are clipped
+  against depth >= 0.8 (`clip_segment`) instead of popping whole lines
+  when an endpoint crosses the plane; cube faces are Sutherland-Hodgman
+  clipped and fan-triangulated instead of streaking/vanishing up close.
+- render_tests.blood: new clip_segment test (crossing segment keeps the
+  visible part at depth >= 0.75; both-behind returns None). Suite: 8 tests.
+- README.md: controls updated (click capture / Esc release).
+
 Verification notes
 ------------------
 - Real runs (Linux Mint, Blood 0.0.28): `blood pkg lock` resolves all 10
   packages (ui ffi: 13 C sources, 20 libs); unit tests 6/6 passed before
-  the freecam rework; progressive Linux blockers diagnosed and fixed in
+  the freecam rework, 7/7 after it (8 with the clip test); progressive Linux blockers diagnosed and fixed in
   order: missing package.lock (PR #2) -> wrong entry name (PR #3) ->
   missing Wayland/XCB/xkbcommon headers (PR #4) -> missing wgpu-native
   renderer (PR #4) -> fetched-package confinement vs ~/.local prefix
