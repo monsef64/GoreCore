@@ -13,7 +13,7 @@
 #   ./build.sh --install-deps  (Linux) apt-install Clang + ui dev libraries
 #   ./build.sh --no-install    never download Blood; fail if it is missing
 #   ./build.sh --offline       pass --offline to blood pkg/test/build
-#   ./build.sh --install-wgpu  download wgpu-native v29 to ~/.local/wgpu-native (Linux renderer)
+#   ./build.sh --install-wgpu  download wgpu-native v29 into /usr/local (Linux renderer, sudo)
 #   ./build.sh --help
 set -euo pipefail
 
@@ -42,7 +42,7 @@ Gore Core build script
   ./build.sh --install-deps  Linux only: apt install Clang 19 + ui dev libraries
   ./build.sh --no-install    fail instead of downloading Blood if it is missing
   ./build.sh --offline       pass --offline to blood pkg lock / test / build
-  ./build.sh --install-wgpu  download wgpu-native v29 to ~/.local/wgpu-native (Linux)
+  ./build.sh --install-wgpu  download wgpu-native v29 into /usr/local (Linux, needs sudo)
   -h, --help                 show this help
 
 If `blood` is not installed, the official installer is fetched
@@ -151,37 +151,35 @@ install_wgpu() {
         done
     fi
     [ -n "$src" ] || die "wgpu-native archive layout unexpected (no include/webgpu + lib/libwgpu_native.so)"
-    mkdir -p "$HOME/.local/wgpu-native"
-    cp -r "$src"/. "$HOME/.local/wgpu-native/"
+    local prefix="${WGPU_INSTALL_PREFIX:-/usr/local}"
+    local sudo=""
+    [ "$(id -u)" != "0" ] && [ "$prefix" = "/usr/local" ] && sudo="sudo"
+    $sudo mkdir -p "$prefix"
+    $sudo cp -r "$src"/. "$prefix"/
     rm -rf "$tmp"
-    log "Installed wgpu-native v29 to ~/.local/wgpu-native"
+    log "Installed wgpu-native v29 to $prefix"
 }
 
 # The ui Linux host renders through wgpu-native v29 (webgpu.h/wgpu.h +
-# libwgpu_native.so). /usr/local works out of the box (the ui package passes
-# -I/usr/local/include -L/usr/local/lib); any other prefix needs a BLOOD_CC
-# clang wrapper (no .sh suffix, so Blood recognizes it as Clang).
+# libwgpu_native.so). It must live under /usr/local: the ui package passes
+# -I/usr/local/include -L/usr/local/lib, and Blood confines fetched-package
+# native compiles to the package root + system header roots (/usr/include,
+# /usr/local/include) -- a $HOME prefix via a BLOOD_CC wrapper is refused
+# with 'outside package root'.
 setup_wgpu() {
-    if wgpu_found /usr/local; then
+    local prefix="${WGPU_INSTALL_PREFIX:-/usr/local}"
+    if wgpu_found "$prefix"; then
         return 0
     fi
-    if [ "$INSTALL_WGPU" = 1 ] && ! wgpu_found "$HOME/.local/wgpu-native"; then
+    if [ "$INSTALL_WGPU" = 1 ]; then
         install_wgpu
+        return 0
     fi
     if wgpu_found "$HOME/.local/wgpu-native"; then
-        if [ -z "${BLOOD_CC:-}" ]; then
-            cat > wgpu-clang <<'WGEOF'
-#!/bin/sh
-prefix="$HOME/.local/wgpu-native"
-exec clang -DUI_LINUX_HAS_WGPU=1 -I"$prefix/include" -L"$prefix/lib" -Wl,-rpath,"$prefix/lib" "$@"
-WGEOF
-            chmod +x wgpu-clang
-            export BLOOD_CC="$PWD/wgpu-clang"
-            log "Using wgpu-native in ~/.local/wgpu-native via BLOOD_CC=$BLOOD_CC"
-        fi
+        warn "wgpu-native v29 found in ~/.local/wgpu-native, but Blood confines fetched-package (ui) native compiles to the package root + system header roots (/usr/include, /usr/local/include) -- a ~/.local prefix is refused ('outside package root'). Move it into /usr/local: sudo cp -r ~/.local/wgpu-native/. /usr/local/  (or ./build.sh --install-wgpu)."
         return 0
     fi
-    warn "wgpu-native v29 not found (/usr/local or ~/.local/wgpu-native). The build can still succeed, but opening the window needs the renderer (ui.run returns 2). Fix: ./build.sh --install-wgpu"
+    warn "wgpu-native v29 not found in /usr/local. The build can still succeed, but opening the window needs the renderer (ui.run returns 2). Fix: ./build.sh --install-wgpu"
 }
 
 check_platform() {

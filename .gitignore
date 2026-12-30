@@ -1,7 +1,6 @@
 # Blood build artifacts
 /gorecore
 /gorecore-dev
-/wgpu-clang
 .blood/
 package.lock
 out/
