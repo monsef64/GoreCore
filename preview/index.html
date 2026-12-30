@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gore Core — viewport preview</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #07090d; color: #e8edf5;
+    font-family: ui-sans-system, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 24px 16px;
+  }
+  .window {
+    width: min(960px, 100%); background: #111113; border: 1px solid #263043;
+    border-radius: 14px; padding: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.55);
+  }
+  h1 { margin: 0; font-size: 30px; letter-spacing: .14em; font-weight: 800; }
+  .sub { margin: 4px 0 14px; color: #9fb0c7; font-size: 14px; }
+  canvas {
+    display: block; width: 100%; height: auto; border-radius: 8px; background: #111113;
+    cursor: grab; touch-action: none;
+  }
+  canvas:active { cursor: grabbing; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+  button {
+    background: #1b2331; color: #e8edf5; border: 1px solid #31415c; border-radius: 8px;
+    padding: 8px 14px; font-size: 14px; cursor: pointer;
+  }
+  button:hover { background: #243149; }
+  .hint { margin-left: auto; color: #7e90ab; font-size: 13px; }
+  .note { max-width: 960px; width: 100%; color: #7e90ab; font-size: 13px; line-height: 1.55; }
+  code { color: #c8d6ea; background: #151c28; padding: 1px 6px; border-radius: 5px; }
+</style>
+</head>
+<body>
+  <div class="window">
+    <h1>GORE CORE</h1>
+    <p class="sub">32 &times; 32 grid at height 0 &middot; cube resting at the origin</p>
+    <canvas id="view" width="880" height="560"></canvas>
+    <div class="controls">
+      <button id="spinBtn" type="button">Stop spin (Space)</button>
+      <button id="resetBtn" type="button">Reset camera (R)</button>
+      <span class="hint">Drag to orbit &middot; wheel zooms &middot; arrows orbit &middot; <span id="ticks">0 ticks</span></span>
+    </div>
+  </div>
+  <p class="note">
+    Browser preview of the native Blood window (<code>gorecore.main</code>) using the
+    identical projection math as <code>render.blood</code> / <code>scene.blood</code> — same
+    32&times;32 height-0 grid, same cube, camera, and shading. The real engine window is built
+    with the Blood toolchain; run <code>blood run</code> from the repo root (see README).
+  </p>
+
+<script>
+"use strict";
+// --- Gore Core math, mirrored from math3.blood / scene.blood / render.blood ---
+const VIEW_W = 880, VIEW_H = 560;
+const GRID_HALF = 16, GROUND_Y = 0;                 // height 0 plane
+const FOCAL = 538.0;                                // (VIEW_H/2) / tan(27.5deg)
+const TARGET = [0, 0.8, 0];
+
+const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const add = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+const scale = (a, k) => [a[0]*k, a[1]*k, a[2]*k];
+const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const len = a => Math.hypot(a[0], a[1], a[2]);
+const norm = a => { const l = len(a); return l > 1e-6 ? scale(a, 1/l) : a; };
+const rotY = (a, r) => { const c = Math.cos(r), s = Math.sin(r);
+  return [a[0]*c + a[2]*s, a[1], -a[0]*s + a[2]*c]; };
+
+function camera(target, dist, yaw, pitch) {
+  const cp = Math.cos(pitch);
+  const pos = add(target, [dist*cp*Math.sin(yaw), dist*Math.sin(pitch), dist*cp*Math.cos(yaw)]);
+  const fwd = norm(sub(target, pos));
+  const right = norm(cross(fwd, [0,1,0]));
+  const up = cross(right, fwd);
+  return { pos, right, up, fwd, focal: FOCAL, cx: VIEW_W/2, cy: VIEW_H/2 };
+}
+const depthOf = (cam, p) => dot(sub(p, cam.pos), cam.fwd);
+function project(cam, p) {
+  const d = depthOf(cam, p);
+  if (d < 0.75) return { x: -1000, y: -1000, d };
+  const rel = sub(p, cam.pos);
+  return { x: cam.cx + cam.focal * dot(rel, cam.right) / d,
+           y: cam.cy - cam.focal * dot(rel, cam.up) / d, d };
+}
+
+const CUBE_LOCAL = [
+  [-1,0,-1],[1,0,-1],[1,0,1],[-1,0,1],
+  [-1,2,-1],[1,2,-1],[1,2,1],[-1,2,1],
+];
+const FACE_IX = [
+  4,5,6,7,  3,2,1,0,  3,2,6,7,  1,0,4,5,  2,1,5,6,  0,3,7,4,
+];
+const FACE_N = [[0,1,0],[0,-1,0],[0,0,1],[0,0,-1],[1,0,0],[-1,0,0]];
+const cubeCorner = (ix, a) => rotY(CUBE_LOCAL[ix], a);
+const LIGHT = norm([-0.45, 0.8, 0.55]);
+const BASE = [232, 84, 56];
+
+const cv = document.getElementById('view');
+const ctx = cv.getContext('2d');
+const ticksEl = document.getElementById('ticks');
+const spinBtn = document.getElementById('spinBtn');
+
+const state = { yaw: 0.65, pitch: 0.42, angle: 0.6, spinning: true, ticks: 0, dist: 24 };
+const DEFAULTS = { yaw: 0.65, pitch: 0.42, dist: 24 };
+
+function drawGrid(cam) {
+  const minor = '#38465f', xAxis = '#d85446', zAxis = '#46c6a6';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 32; i++) {
+    const t = i - GRID_HALF, h = GROUND_Y;
+    // line parallel to Z at x = t (Z axis in teal when t == 0)
+    let a = project(cam, [t, h, -GRID_HALF]), b = project(cam, [t, h, GRID_HALF]);
+    if (a.d >= 0.75 && b.d >= 0.75) {
+      ctx.strokeStyle = i === 16 ? zAxis : minor;
+      ctx.lineWidth = i === 16 ? 1.75 : 1;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    // line parallel to X at z = t (X axis in red when t == 0)
+    a = project(cam, [-GRID_HALF, h, t]); b = project(cam, [GRID_HALF, h, t]);
+    if (a.d >= 0.75 && b.d >= 0.75) {
+      ctx.strokeStyle = i === 16 ? xAxis : minor;
+      ctx.lineWidth = i === 16 ? 1.75 : 1;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+  }
+}
+
+function drawCube(cam, angle) {
+  const faces = [];
+  for (let f = 0; f < 6; f++) {
+    const corners = [0,1,2,3].map(k => cubeCorner(FACE_IX[f*4+k], angle));
+    const centre = scale(corners.reduce((s,c)=>add(s,c),[0,0,0]), 0.25);
+    const n = rotY(FACE_N[f], angle);
+    const visible = dot(n, sub(cam.pos, centre)) > 0;
+    faces.push({ f, corners, centre, n, visible, depth: depthOf(cam, centre) });
+  }
+  faces.filter(x => x.visible)
+       .sort((a, b) => b.depth - a.depth)              // far first, like render.blood
+       .forEach(({ corners, n }) => {
+    const diff = Math.max(dot(n, LIGHT), 0);
+    const shade = 0.42 + 0.58 * diff;
+    const rgb = BASE.map(v => Math.round(v * shade));
+    ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+    ctx.strokeStyle = 'rgba(10,6,4,0.45)';
+    ctx.lineWidth = 1;
+    for (const tri of [[0,1,2],[0,2,3]]) {
+      const pts = tri.map(i => project(cam, corners[i]));
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y); ctx.lineTo(pts[1].x, pts[1].y); ctx.lineTo(pts[2].x, pts[2].y);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  });
+}
+
+function frame() {
+  ctx.fillStyle = '#111113';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const cam = camera(TARGET, state.dist, state.yaw, state.pitch);
+  drawGrid(cam);
+  drawCube(cam, state.angle);
+  ticksEl.textContent = state.ticks + ' ticks';
+}
+
+let last = performance.now();
+function loop(now) {
+  if (state.spinning) {                       // ~60 ticks/sec here; Blood ticks at 16ms
+    state.angle += 0.012 * Math.min((now - last) / 16.7, 4);
+    state.ticks++;
+  }
+  last = now;
+  frame();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// --- controls: same keys as the Blood window, plus drag / wheel ---
+function setSpinning(v) {
+  state.spinning = v;
+  spinBtn.textContent = v ? 'Stop spin (Space)' : 'Spin cube (Space)';
+}
+spinBtn.addEventListener('click', () => setSpinning(!state.spinning));
+document.getElementById('resetBtn').addEventListener('click', resetView);
+function resetView() { state.yaw = DEFAULTS.yaw; state.pitch = DEFAULTS.pitch; state.dist = DEFAULTS.dist; }
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space') { setSpinning(!state.spinning); e.preventDefault(); }
+  else if (e.key === 'ArrowLeft') state.yaw += 0.12;
+  else if (e.key === 'ArrowRight') state.yaw -= 0.12;
+  else if (e.key === 'ArrowUp') state.pitch = Math.min(state.pitch + 0.06, 1.35);
+  else if (e.key === 'ArrowDown') state.pitch = Math.max(state.pitch - 0.06, 0.08);
+  else if (e.key === 'r' || e.key === 'R') resetView();
+});
+
+let dragging = false, lx = 0, ly = 0;
+cv.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  state.yaw -= (e.clientX - lx) * 0.005;
+  state.pitch = Math.max(0.08, Math.min(1.35, state.pitch + (e.clientY - ly) * 0.005));
+  lx = e.clientX; ly = e.clientY;
+});
+const endDrag = () => { dragging = false; };
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('wheel', e => {
+  state.dist = Math.max(12, Math.min(44, state.dist + e.deltaY * 0.03));
+  e.preventDefault();
+}, { passive: false });
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+/// Gore Core: a Blood FPS engine. The first milestone is this viewport
+/// window (height-0 grid + cube); the full engine stack is in
+/// docs/TECH_STACK.md.
+Package {
+    name: "gorecore"
+    entry: "gorecore.main"
+    toolchain: "0.0.28"
+    caps: []
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

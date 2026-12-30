@@ -1,0 +1,83 @@
+/// Gore Core - a Blood FPS engine (early viewport).
+///
+/// Opens a window showing the first Gore Core scene: a 32 x 32 grid on the
+/// height-0 plane with a cube resting at the origin, an orbiting camera, and
+/// a spinning-cube toggle. Run it with `blood run` (see README.md).
+namespace gorecore.main
+
+@derive(Copy, Eq)
+pub enum Msg { Tick, ToggleSpin, ResetView, YawLeft, YawRight, PitchUp, PitchDown, Quit }
+
+@derive(Copy)
+pub struct State {
+    yaw: f32 = 0.65
+    pitch: f32 = 0.42
+    angle: f32 = 0.6
+    spinning: bool = false
+    ticks: u64 = 0
+}
+
+fn draw(s: gorecore.main.State, mut v: ui.View<gorecore.main.Msg>) {
+    let t = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(16.0) })
+    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Quit)
+        v.key(ui.KeyIn.Space, ui.Mods {}, Msg.ToggleSpin)
+        v.key(ui.KeyIn.Char { ch: 114u32 }, ui.Mods {}, Msg.ResetView)
+        v.key(ui.KeyIn.Left, ui.Mods {}, Msg.YawLeft)
+        v.key(ui.KeyIn.Right, ui.Mods {}, Msg.YawRight)
+        v.key(ui.KeyIn.Up, ui.Mods {}, Msg.PitchUp)
+        v.key(ui.KeyIn.Down, ui.Mods {}, Msg.PitchDown)
+        v.text("title", "GORE CORE", v.style(ui.Style { font: ui.Font { scale: 1.8, face: ui.FACE_USER } }))
+        v.text("subtitle", "32 x 32 grid at height 0 - cube resting at the origin", ui.StyleId.none())
+        v.canvas("viewport", ui.Size { w: gorecore.render.VIEW_W, h: gorecore.render.VIEW_H }) { mut c, _ =>
+            gorecore.render.paint(s.yaw, s.pitch, s.angle, mut c)
+        }
+        v.row("controls", ui.Box { gap: 8.0 }) { mut v =>
+            if s.spinning {
+                v.button("spin", "Stop spin (Space)", Msg.ToggleSpin)
+            } else {
+                v.button("spin", "Spin cube (Space)", Msg.ToggleSpin)
+            }
+            v.button("reset", "Reset camera (R)", Msg.ResetView)
+            v.button("quit", "Quit (Esc)", Msg.Quit)
+        }
+        v.text("hint", "Left/Right arrows orbit - Up/Down pitch - ${s.ticks} ticks", ui.StyleId.none())
+    }
+}
+
+fn on(mut s: gorecore.main.State, move msg: gorecore.main.Msg, move cmds: ui.Cmds<gorecore.main.Msg>) -> ui.Cmds<gorecore.main.Msg> {
+    match msg {
+        .Quit => cmds.quit()
+        .ToggleSpin => {
+            s.spinning = !s.spinning
+            if s.spinning { cmds.after(std.time.millis(16), .Tick) }
+        }
+        .Tick => {
+            if s.spinning {
+                s.angle += 0.012
+                s.ticks += 1u64
+                cmds.after(std.time.millis(16), .Tick)
+            }
+        }
+        .YawLeft => s.yaw += 0.12
+        .YawRight => s.yaw -= 0.12
+        .PitchUp => {
+            s.pitch += 0.06
+            if s.pitch > 1.35 { s.pitch = 1.35 }
+        }
+        .PitchDown => {
+            s.pitch -= 0.06
+            if s.pitch < 0.08 { s.pitch = 0.08 }
+        }
+        .ResetView => {
+            s.yaw = 0.65
+            s.pitch = 0.42
+        }
+    }
+    move cmds
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } { ui.run("Gore Core", 960.0, 760.0, State {}, draw, on) }
+}

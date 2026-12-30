@@ -1,0 +1,18 @@
+/// Gore Core camera tests: the default camera sees the height-0 plane in
+/// front of it. Run with `blood test`.
+namespace gorecore.render_tests
+
+test "default camera looks at the origin from 24 units" {
+    let target = gorecore.math3.Vec3.new(0.0, 0.8, 0.0)
+    let cam = gorecore.render.camera(target, 24.0, 0.65, 0.42)
+    let d = gorecore.render.depth_of(cam, gorecore.math3.Vec3.new(0.0, 0.0, 0.0))
+    assert d > 20.0 && d < 28.0
+}
+
+test "projecting a far ground corner stays in front of the camera" {
+    let target = gorecore.math3.Vec3.new(0.0, 0.8, 0.0)
+    let cam = gorecore.render.camera(target, 24.0, 0.65, 0.42)
+    let corner = gorecore.math3.Vec3.new(-16.0, 0.0, -16.0)
+    let (_p, d) = gorecore.render.project(cam, corner)
+    assert d > 0.75
+}
