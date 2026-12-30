@@ -1,5 +1,6 @@
 //! GoreCore native window: winit window + wgpu renderer (the Rust port of
-//! the Blood `main.blood` app).
+//! the Blood `main.blood` app). Linux only: native Vulkan via wgpu —
+//! there is no web/wasm target anywhere in this project.
 //!
 //! Shows the first Gore Core scene — a 32x32 grid on the height-0 plane
 //! with a cube resting at the origin — through a freecam:
@@ -212,9 +213,9 @@ impl Gpu {
     fn new(window: Arc<Window>) -> Self {
         let size = window.inner_size();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            // Vulkan on Linux first; OpenGL as a fallback for machines
-            // without a Vulkan driver/ICD.
-            backends: wgpu::Backends::PRIMARY | wgpu::Backends::GL,
+            // Linux/Vulkan only (no web, no OpenGL fallback): a Vulkan
+            // driver (Mesa on Linux Mint) is required.
+            backends: wgpu::Backends::VULKAN,
             flags: wgpu::InstanceFlags::empty(),
             dx12_shader_compiler: wgpu::Dx12Compiler::default(),
             gles_minor_version: wgpu::Gles3MinorVersion::default(),
@@ -227,7 +228,7 @@ impl Gpu {
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
         }))
-        .expect("no suitable GPU adapter found - GoreCore needs a Vulkan-capable GPU/driver (or OpenGL)");
+        .expect("no suitable GPU adapter found - GoreCore needs a Vulkan-capable GPU/driver");
         let (device, queue) = pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor {
                 label: Some("gorecore device"),

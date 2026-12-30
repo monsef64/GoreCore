@@ -2,10 +2,11 @@
 name = "gorecore"
 version = "0.2.0"
 edition = "2021"
-description = "GoreCore - a small Y-up 3D sandbox: height-0 grid + cube with a freecam (Rust/wgpu port of the original Blood prototype)"
+description = "GoreCore - a small Y-up 3D sandbox for Linux: height-0 grid + cube with a freecam (native Vulkan via wgpu/winit)"
 license = "MIT"
 
-[dependencies]
+# GoreCore is Linux-only by design (native Vulkan; no web/wasm targets).
+[target.'cfg(target_os = "linux")'.dependencies]
 wgpu = "22"
 winit = "0.30"
 pollster = "0.3"
