@@ -13,6 +13,7 @@
 #   ./build.sh --install-deps  (Linux) apt-install Clang + ui dev libraries
 #   ./build.sh --no-install    never download Blood; fail if it is missing
 #   ./build.sh --offline       pass --offline to blood pkg/test/build
+#   ./build.sh --install-wgpu  download wgpu-native v29 to ~/.local/wgpu-native (Linux renderer)
 #   ./build.sh --help
 set -euo pipefail
 
@@ -26,6 +27,7 @@ SKIP_TESTS=0
 NO_INSTALL=0
 INSTALL_DEPS=0
 OFFLINE=0
+INSTALL_WGPU=0
 
 usage() {
     cat <<'EOF'
@@ -40,6 +42,7 @@ Gore Core build script
   ./build.sh --install-deps  Linux only: apt install Clang 19 + ui dev libraries
   ./build.sh --no-install    fail instead of downloading Blood if it is missing
   ./build.sh --offline       pass --offline to blood pkg lock / test / build
+  ./build.sh --install-wgpu  download wgpu-native v29 to ~/.local/wgpu-native (Linux)
   -h, --help                 show this help
 
 If `blood` is not installed, the official installer is fetched
@@ -58,6 +61,7 @@ while [ $# -gt 0 ]; do
         --no-install) NO_INSTALL=1 ;;
         --install-deps) INSTALL_DEPS=1 ;;
         --offline) OFFLINE=1 ;;
+        --install-wgpu) INSTALL_WGPU=1 ;;
         -o|--output)
             [ $# -ge 2 ] || { echo "error: -o/--output needs a path" >&2; exit 2; }
             OUT="$2"; OUT_SET=1; shift ;;
@@ -117,10 +121,74 @@ install_linux_deps() {
         libdbus-1-dev libvulkan1 mesa-vulkan-drivers
 }
 
+
+wgpu_found() {
+    [ -e "$1/include/webgpu/webgpu.h" ] && [ -e "$1/include/webgpu/wgpu.h" ] \
+        && [ -e "$1/lib/libwgpu_native.so" ]
+}
+
+install_wgpu() {
+    local arch asset tmp src d
+    case "$(uname -m)" in
+        x86_64) asset="wgpu-linux-x86_64-release.zip" ;;
+        aarch64|arm64) asset="wgpu-linux-aarch64-release.zip" ;;
+        *) die "no wgpu-native v29 asset for architecture $(uname -m); install manually from https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.1.1" ;;
+    esac
+    command -v curl >/dev/null 2>&1 || die "--install-wgpu needs curl"
+    command -v unzip >/dev/null 2>&1 || die "--install-wgpu needs unzip (sudo apt install unzip)"
+    tmp="$(mktemp -d)"
+    log "Downloading wgpu-native v29.0.1.1 ($asset)"
+    curl -fL "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/$asset" -o "$tmp/wgpu.zip" \
+        || die "wgpu-native download failed"
+    unzip -q "$tmp/wgpu.zip" -d "$tmp/unpacked" || die "wgpu-native unzip failed"
+    src=""
+    if wgpu_found "$tmp/unpacked"; then
+        src="$tmp/unpacked"
+    else
+        for d in "$tmp"/unpacked/*/; do
+            [ -d "$d" ] || continue
+            if wgpu_found "${d%/}"; then src="${d%/}"; break; fi
+        done
+    fi
+    [ -n "$src" ] || die "wgpu-native archive layout unexpected (no include/webgpu + lib/libwgpu_native.so)"
+    mkdir -p "$HOME/.local/wgpu-native"
+    cp -r "$src"/. "$HOME/.local/wgpu-native/"
+    rm -rf "$tmp"
+    log "Installed wgpu-native v29 to ~/.local/wgpu-native"
+}
+
+# The ui Linux host renders through wgpu-native v29 (webgpu.h/wgpu.h +
+# libwgpu_native.so). /usr/local works out of the box (the ui package passes
+# -I/usr/local/include -L/usr/local/lib); any other prefix needs a BLOOD_CC
+# clang wrapper (no .sh suffix, so Blood recognizes it as Clang).
+setup_wgpu() {
+    if wgpu_found /usr/local; then
+        return 0
+    fi
+    if [ "$INSTALL_WGPU" = 1 ] && ! wgpu_found "$HOME/.local/wgpu-native"; then
+        install_wgpu
+    fi
+    if wgpu_found "$HOME/.local/wgpu-native"; then
+        if [ -z "${BLOOD_CC:-}" ]; then
+            cat > wgpu-clang <<'WGEOF'
+#!/bin/sh
+prefix="$HOME/.local/wgpu-native"
+exec clang -DUI_LINUX_HAS_WGPU=1 -I"$prefix/include" -L"$prefix/lib" -Wl,-rpath,"$prefix/lib" "$@"
+WGEOF
+            chmod +x wgpu-clang
+            export BLOOD_CC="$PWD/wgpu-clang"
+            log "Using wgpu-native in ~/.local/wgpu-native via BLOOD_CC=$BLOOD_CC"
+        fi
+        return 0
+    fi
+    warn "wgpu-native v29 not found (/usr/local or ~/.local/wgpu-native). The build can still succeed, but opening the window needs the renderer (ui.run returns 2). Fix: ./build.sh --install-wgpu"
+}
+
 check_platform() {
     case "$(uname -s)" in
         Linux*)
             [ "$INSTALL_DEPS" = 1 ] && install_linux_deps
+            setup_wgpu
             local tool="${BLOOD_CC:-clang}"
             command -v "$tool" >/dev/null 2>&1 \
                 || die "Clang 19+ not found (looked for '$tool'). The ui window needs it on Linux. Try: ./build.sh --install-deps  (or point BLOOD_CC at a Clang 19+ wrapper)"
@@ -129,11 +197,6 @@ check_platform() {
             major="$(printf '%s' "$ver" | sed -n 's/.*[Cc]lang version \([0-9][0-9]*\).*/\1/p')"
             if [ -n "$major" ] && [ "$major" -lt 19 ]; then
                 die "Clang $major is too old for pkg/ui on Linux (need 19+): $ver — install Clang 19+ or set BLOOD_CC to a Clang 19+ wrapper"
-            fi
-            if [ -z "${BLOOD_CC:-}" ] \
-                && [ ! -e /usr/local/lib/libwgpu_native.so ] \
-                && [ ! -e "$HOME/.local/wgpu-native/lib/libwgpu_native.so" ]; then
-                warn "wgpu-native v29 not found in /usr/local/lib or ~/.local/wgpu-native/lib. The build can still succeed, but opening the window needs it (ui.run returns 2). See the ui package README for the BLOOD_CC wrapper setup."
             fi
             # The ui Linux host compiles only the pieces whose headers exist
             # (__has_include): without Wayland/XCB/xkbcommon/FreeType/HarfBuzz/
