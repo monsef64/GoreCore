@@ -1,0 +1,7 @@
+# Blood build artifacts
+/gorecore
+/gorecore-dev
+.blood/
+package.lock
+out/
+*.png

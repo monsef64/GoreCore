@@ -1,0 +1,65 @@
+/// Gore Core's first scene: a 32 x 32 grid on the height-0 plane and one cube
+/// resting on it. World space is Y-up, so height 0 is the XZ ground plane.
+namespace gorecore.scene
+
+/// Grid size in cells, on each side (32 x 32 cells, 33 lines each way).
+pub const GRID_CELLS: u64 = 32u64
+
+/// Half the grid extent in world units: lines run from -16 to +16.
+pub const GRID_HALF: f32 = 16.0
+
+/// The ground plane height. Every grid vertex has exactly this height.
+pub const GROUND_Y: f32 = 0.0
+
+/// Cube edge length in world units.
+pub const CUBE_SIZE: f32 = 2.0
+
+/// Coordinate of grid line `i` (0..=32): -16, -15, ..., 0, ..., +16.
+pub fn grid_coord(i: u64) -> f32 {
+    i.to_f32() - gorecore.scene.GRID_HALF
+}
+
+/// Corner `ix` (0..8) of the cube before its spin rotation. The cube rests on
+/// the ground: its bottom face is at height 0, its top at height 2, and it is
+/// centred on the origin in X and Z.
+pub fn cube_local(ix: u64) -> gorecore.math3.Vec3 {
+    let xs: [f32; 8] = [-1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0]
+    let ys: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 2.0, 2.0, 2.0, 2.0]
+    let zs: [f32; 8] = [-1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0]
+    gorecore.math3.Vec3.new(xs[ix], ys[ix], zs[ix])
+}
+
+/// Corner `ix` of the cube after spinning it around the height (Y) axis by
+/// `angle` radians. Spinning around Y keeps the bottom face on height 0.
+pub fn cube_corner(ix: u64, angle: f32) -> gorecore.math3.Vec3 {
+    let p = gorecore.scene.cube_local(ix)
+    p.rot_y(angle)
+}
+
+/// The four corners of cube face `face` (0 top, 1 bottom, 2 front +Z, 3 back
+/// -Z, 4 right +X, 5 left -X), corner `k` (0..4), as indices into `cube_local`.
+pub fn face_corner(face: u64, k: u64) -> u64 {
+    let ix: [u64; 24] = [
+        4u64, 5u64, 6u64, 7u64,
+        3u64, 2u64, 1u64, 0u64,
+        3u64, 2u64, 6u64, 7u64,
+        1u64, 0u64, 4u64, 5u64,
+        2u64, 1u64, 5u64, 6u64,
+        0u64, 3u64, 7u64, 4u64,
+    ]
+    ix[face * 4u64 + k]
+}
+
+/// Outward unit normal of cube face `face`, spun by `angle` around Y.
+pub fn face_normal(face: u64, angle: f32) -> gorecore.math3.Vec3 {
+    let ns: [gorecore.math3.Vec3; 6] = [
+        gorecore.math3.Vec3.new(0.0, 1.0, 0.0),
+        gorecore.math3.Vec3.new(0.0, -1.0, 0.0),
+        gorecore.math3.Vec3.new(0.0, 0.0, 1.0),
+        gorecore.math3.Vec3.new(0.0, 0.0, -1.0),
+        gorecore.math3.Vec3.new(1.0, 0.0, 0.0),
+        gorecore.math3.Vec3.new(-1.0, 0.0, 0.0),
+    ]
+    let n = ns[face]
+    n.rot_y(angle)
+}
