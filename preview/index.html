@@ -43,7 +43,7 @@
     <div class="controls">
       <button id="spinBtn" type="button">Stop spin (Space)</button>
       <button id="resetBtn" type="button">Reset camera (R)</button>
-      <span class="hint">Drag to look &middot; WASD fly &middot; Q/E down/up &middot; wheel: speed &middot; arrows look &middot; <span id="speed">6.0 u/s</span> &middot; <span id="ticks">0 ticks</span></span>
+      <span class="hint">Click viewport: capture mouse &middot; WASD fly &middot; Q/E down/up &middot; Esc: release &middot; wheel: speed &middot; arrows look &middot; <span id="speed">6.0 u/s</span> &middot; <span id="ticks">0 ticks</span></span>
     </div>
   </div>
   <p class="note">
@@ -92,6 +92,17 @@ function project(cam, p) {
            y: cam.cy - cam.focal * dot(rel, cam.up) / d, d };
 }
 
+const NEAR = 0.8;
+// render.blood clip_segment: visible portion of a near-crossing segment.
+function clipSeg(cam, a, b) {
+  const da = depthOf(cam, a), db = depthOf(cam, b);
+  if (da < NEAR && db < NEAR) return null;
+  if (da >= NEAR && db >= NEAR) return [a, b];
+  const t = (NEAR - da) / (db - da);
+  const p = add(a, scale(sub(b, a), t));
+  return da < NEAR ? [p, b] : [a, p];
+}
+
 const CUBE_LOCAL = [
   [-1,0,-1],[1,0,-1],[1,0,1],[-1,0,1],
   [-1,2,-1],[1,2,-1],[1,2,1],[-1,2,1],
@@ -136,16 +147,18 @@ function drawGrid(cam) {
   ctx.lineWidth = 1;
   for (let i = 0; i <= 32; i++) {
     const t = i - GRID_HALF, h = GROUND_Y;
-    // line parallel to Z at x = t (Z axis in teal when t == 0)
-    let a = project(cam, [t, h, -GRID_HALF]), b = project(cam, [t, h, GRID_HALF]);
-    if (a.d >= 0.75 && b.d >= 0.75) {
+    // line parallel to Z at x = t (Z axis in teal when t == 0), near-clipped
+    let seg = clipSeg(cam, [t, h, -GRID_HALF], [t, h, GRID_HALF]);
+    if (seg) {
+      const a = project(cam, seg[0]), b = project(cam, seg[1]);
       ctx.strokeStyle = i === 16 ? zAxis : minor;
       ctx.lineWidth = i === 16 ? 1.75 : 1;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
-    // line parallel to X at z = t (X axis in red when t == 0)
-    a = project(cam, [-GRID_HALF, h, t]); b = project(cam, [GRID_HALF, h, t]);
-    if (a.d >= 0.75 && b.d >= 0.75) {
+    // line parallel to X at z = t (X axis in red when t == 0), near-clipped
+    seg = clipSeg(cam, [-GRID_HALF, h, t], [GRID_HALF, h, t]);
+    if (seg) {
+      const a = project(cam, seg[0]), b = project(cam, seg[1]);
       ctx.strokeStyle = i === 16 ? xAxis : minor;
       ctx.lineWidth = i === 16 ? 1.75 : 1;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
@@ -171,8 +184,20 @@ function drawCube(cam, angle) {
     ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
     ctx.strokeStyle = 'rgba(10,6,4,0.45)';
     ctx.lineWidth = 1;
-    for (const tri of [[0,1,2],[0,2,3]]) {
-      const pts = tri.map(i => project(cam, corners[i]));
+    // Sutherland-Hodgman clip of the quad against the near plane, then fan.
+    const poly = [];
+    for (let k = 0; k < 4; k++) {
+      const cur = corners[k], nxt = corners[(k + 1) % 4];
+      const dc = depthOf(cam, cur), dn = depthOf(cam, nxt);
+      const curIn = dc >= NEAR, nxtIn = dn >= NEAR;
+      if (curIn) poly.push(cur);
+      if (curIn !== nxtIn) {
+        const t = (NEAR - dc) / (dn - dc);
+        poly.push(add(cur, scale(sub(nxt, cur), t)));
+      }
+    }
+    for (let i = 1; i + 1 < poly.length; i++) {
+      const pts = [project(cam, poly[0]), project(cam, poly[i]), project(cam, poly[i + 1])];
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y); ctx.lineTo(pts[1].x, pts[1].y); ctx.lineTo(pts[2].x, pts[2].y);
       ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -216,6 +241,7 @@ function resetView() {
 
 const MOVE_CODES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'];
 window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && capturing) { capturing = false; keys.clear(); e.preventDefault(); return; }
   if (MOVE_CODES.includes(e.code)) keys.add(e.code);
   if (e.code === 'Space') { setSpinning(!state.spinning); e.preventDefault(); }
   else if (e.key === 'ArrowLeft') { state.yaw += 0.12; e.preventDefault(); }
@@ -225,19 +251,23 @@ window.addEventListener('keydown', e => {
   else if (e.key === 'r' || e.key === 'R') resetView();
 });
 window.addEventListener('keyup', e => keys.delete(e.code));
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('blur', () => { keys.clear(); capturing = false; });
 
-let dragging = false, lx = 0, ly = 0;
-cv.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; cv.setPointerCapture(e.pointerId); });
+let capturing = false, lx = 0, ly = 0;
+cv.addEventListener('pointerdown', e => {
+  capturing = !capturing;
+  if (capturing) {
+    lx = e.clientX; ly = e.clientY;
+    try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  } else keys.clear();
+});
 cv.addEventListener('pointermove', e => {
-  if (!dragging) return;
+  if (!capturing) return;
   state.yaw -= (e.clientX - lx) * 0.005;
   state.pitch = clampPitch(state.pitch + (e.clientY - ly) * 0.005);
   lx = e.clientX; ly = e.clientY;
 });
-const endDrag = () => { dragging = false; };
-cv.addEventListener('pointerup', endDrag);
-cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('pointercancel', () => { capturing = false; keys.clear(); });
 cv.addEventListener('wheel', e => {
   state.speed = Math.max(0.5, Math.min(24, state.speed * (e.deltaY < 0 ? 1.15 : 0.87)));
   e.preventDefault();

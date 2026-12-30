@@ -2,8 +2,10 @@
 ///
 /// Opens a window showing the first Gore Core scene: a 32 x 32 grid on the
 /// height-0 plane with a cube resting at the origin. The camera is a freecam:
-/// WASD + Q/E fly, drag the mouse to look, the wheel sets fly speed, and the
-/// arrow keys look too. Run it with `blood run` (see README.md).
+/// click the viewport to capture the mouse (no OS pointer-lock in the ui
+/// host, so capture is logical: moves rotate while captured), Esc releases
+/// it (Esc again quits). WASD + Q/E fly while held, the wheel sets fly
+/// speed. Run it with `blood run` (see README.md).
 namespace gorecore.main
 
 @derive(Copy, Eq)
@@ -11,19 +13,16 @@ pub enum Msg {
     Tick
     ToggleSpin
     ResetView
+    EscapePressed
     YawLeft
     YawRight
     PitchUp
     PitchDown
-    GoForward
-    GoBack
-    GoLeft
-    GoRight
-    GoUp
-    GoDown
+    KeyDown(u32)
+    KeyUp(u32)
     LookDown(f32, f32)
     LookMove(f32, f32)
-    LookUp
+    LookBlur
     Wheel(f32)
     Quit
 }
@@ -31,7 +30,6 @@ pub enum Msg {
 @derive(Copy)
 pub struct State {
     pos: gorecore.math3.Vec3
-    vel: gorecore.math3.Vec3
     yaw: f32
     pitch: f32
     angle: f32
@@ -40,8 +38,14 @@ pub struct State {
     speed: f32
     last_x: f32
     last_y: f32
-    dragging: bool
+    capturing: bool
     tick_active: bool
+    held_w: bool
+    held_a: bool
+    held_s: bool
+    held_d: bool
+    held_q: bool
+    held_e: bool
 }
 
 /// Home camera: the old orbit position (24 units from (0, 0.8, 0) at yaw
@@ -49,7 +53,6 @@ pub struct State {
 pub fn State.initial() -> gorecore.main.State {
     gorecore.main.State {
         pos: gorecore.math3.Vec3.new(13.2621, 10.5863, 17.4455)
-        vel: gorecore.math3.Vec3.new(0.0, 0.0, 0.0)
         yaw: 0.65
         pitch: 0.42
         angle: 0.6
@@ -58,8 +61,14 @@ pub fn State.initial() -> gorecore.main.State {
         speed: 6.0
         last_x: 0.0
         last_y: 0.0
-        dragging: false
+        capturing: false
         tick_active: false
+        held_w: false
+        held_a: false
+        held_s: false
+        held_d: false
+        held_q: false
+        held_e: false
     }
 }
 
@@ -67,40 +76,55 @@ fn clamp_pitch(p: f32) -> f32 {
     if p > 1.45 { 1.45 } else if p < -1.45 { -1.45 } else { p }
 }
 
+/// Clears mouse capture and every held movement key.
+fn released(mut s: gorecore.main.State) -> gorecore.main.State {
+    s.capturing = false
+    s.held_w = false
+    s.held_a = false
+    s.held_s = false
+    s.held_d = false
+    s.held_q = false
+    s.held_e = false
+    s
+}
+
 fn draw(s: gorecore.main.State, mut v: ui.View<gorecore.main.Msg>) {
     let t = ui.Theme.dark()
     let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(16.0) })
     v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
-        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Quit)
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.EscapePressed)
         v.key(ui.KeyIn.Space, ui.Mods {}, Msg.ToggleSpin)
         v.key(ui.KeyIn.Char { ch: 114u32 }, ui.Mods {}, Msg.ResetView)
         v.key(ui.KeyIn.Left, ui.Mods {}, Msg.YawLeft)
         v.key(ui.KeyIn.Right, ui.Mods {}, Msg.YawRight)
         v.key(ui.KeyIn.Up, ui.Mods {}, Msg.PitchUp)
         v.key(ui.KeyIn.Down, ui.Mods {}, Msg.PitchDown)
-        v.key(ui.KeyIn.Char { ch: 119u32 }, ui.Mods {}, Msg.GoForward)
-        v.key(ui.KeyIn.Char { ch: 97u32 }, ui.Mods {}, Msg.GoLeft)
-        v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods {}, Msg.GoBack)
-        v.key(ui.KeyIn.Char { ch: 100u32 }, ui.Mods {}, Msg.GoRight)
-        v.key(ui.KeyIn.Char { ch: 113u32 }, ui.Mods {}, Msg.GoDown)
-        v.key(ui.KeyIn.Char { ch: 101u32 }, ui.Mods {}, Msg.GoUp)
         v.text("title", "GORE CORE", v.style(ui.Style { font: ui.Font { scale: 1.8, face: ui.FACE_USER } }))
         v.text("subtitle", "32 x 32 grid at height 0 - cube resting at the origin - freecam", ui.StyleId.none())
         v.canvas("viewport", ui.Size { w: gorecore.render.VIEW_W, h: gorecore.render.VIEW_H }) { mut c, _ =>
             gorecore.render.paint(s.pos, s.yaw, s.pitch, s.angle, mut c)
         }
-        // Drag to look (pointer capture latches on Down), wheel sets fly speed.
-        v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Up).with(.Cancel).with(.Wheel), |move e| {
+        // Click toggles mouse capture; while captured, moves look around and
+        // WASD/Q/E are tracked as held keys (the canvas takes keyboard focus
+        // on capture, so Key/KeyUp arrive here; other keys fall through to
+        // the window shortcuts above).
+        v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Cancel).with(.Wheel).with(.Key).with(.KeyUp), |move e| {
             if e.kind is .Down { button: .Left, .. } {
                 ui.Reply.Send(Msg.LookDown(e.x, e.y))
             } else if e.kind is .Move {
-                if s.dragging { ui.Reply.Send(Msg.LookMove(e.x, e.y)) } else { ui.Reply.Pass }
-            } else if e.kind is .Up { button: .Left } {
-                ui.Reply.Send(Msg.LookUp)
+                if s.capturing { ui.Reply.Send(Msg.LookMove(e.x, e.y)) } else { ui.Reply.Pass }
             } else if e.kind is .Cancel {
-                ui.Reply.Send(Msg.LookUp)
+                ui.Reply.Send(Msg.LookBlur)
             } else if e.kind is .Wheel { dy, .. } {
                 ui.Reply.Send(Msg.Wheel(dy))
+            } else if e.kind is .Key { key: .Char { ch }, .. } {
+                if ch == 119u32 || ch == 97u32 || ch == 115u32 || ch == 100u32 || ch == 113u32 || ch == 101u32 {
+                    ui.Reply.Send(Msg.KeyDown(ch))
+                } else { ui.Reply.Pass }
+            } else if e.kind is .KeyUp { key: .Char { ch } } {
+                if ch == 119u32 || ch == 97u32 || ch == 115u32 || ch == 100u32 || ch == 113u32 || ch == 101u32 {
+                    ui.Reply.Send(Msg.KeyUp(ch))
+                } else { ui.Reply.Pass }
             } else {
                 ui.Reply.Pass
             }
@@ -114,54 +138,88 @@ fn draw(s: gorecore.main.State, mut v: ui.View<gorecore.main.Msg>) {
             v.button("reset", "Reset camera (R)", Msg.ResetView)
             v.button("quit", "Quit (Esc)", Msg.Quit)
         }
-        v.text("hint", "WASD fly - Q/E down/up - drag or arrows to look - wheel: speed ${s.speed} u/s - ${s.ticks} ticks", ui.StyleId.none())
+        v.text("hint", "Click viewport: capture mouse - WASD fly - Q/E down/up - Esc release - wheel: speed ${s.speed} u/s - ${s.ticks} ticks", ui.StyleId.none())
     }
 }
 
 fn on(mut s: gorecore.main.State, move msg: gorecore.main.Msg, move cmds: ui.Cmds<gorecore.main.Msg>) -> ui.Cmds<gorecore.main.Msg> {
     match msg {
         .Quit => cmds.quit()
+        .EscapePressed => {
+            if s.capturing {
+                s = released(s)
+                cmds.focus(ui.Id.none())
+            } else {
+                cmds.quit()
+            }
+        }
         .ToggleSpin => s.spinning = !s.spinning
         .Tick => {
             if s.spinning {
                 s.angle += 0.012
                 s.ticks += 1u64
             }
-            if s.vel.len() > 0.001 {
-                let np = s.pos.add(s.vel.scale(0.016))
+            // Held-key movement: full speed every tick while a key is down,
+            // stop the tick after release. Diagonals are normalized.
+            let mf: f32 = (if s.held_w { 1.0 } else { 0.0 }) - (if s.held_s { 1.0 } else { 0.0 })
+            let mr: f32 = (if s.held_d { 1.0 } else { 0.0 }) - (if s.held_a { 1.0 } else { 0.0 })
+            let mu: f32 = (if s.held_e { 1.0 } else { 0.0 }) - (if s.held_q { 1.0 } else { 0.0 })
+            if mf != 0.0 || mr != 0.0 || mu != 0.0 {
+                let dir = gorecore.render.forward(s.yaw, s.pitch).scale(mf)
+                    .add(gorecore.render.right_of(s.yaw).scale(mr))
+                    .add(gorecore.math3.Vec3.new(0.0, mu, 0.0))
+                let np = s.pos.add(dir.normalized().scale(s.speed * 0.016))
                 let ny: f32 = if np.y < -20.0 { -20.0 } else if np.y > 100.0 { 100.0 } else { np.y }
                 s.pos = gorecore.math3.Vec3.new(np.x, ny, np.z)
-                s.vel = s.vel.scale(0.82)
             }
             s.tick_active = false
         }
-        // Movement keys (auto-repeat while held) set the velocity; Tick
-        // integrates it and decays it, so releasing a key stops within a
-        // few ticks with no key-up tracking needed.
-        .GoForward => s.vel = gorecore.render.forward(s.yaw, s.pitch).scale(s.speed)
-        .GoBack => s.vel = gorecore.render.forward(s.yaw, s.pitch).scale(-s.speed)
-        .GoLeft => s.vel = gorecore.render.right_of(s.yaw).scale(-s.speed)
-        .GoRight => s.vel = gorecore.render.right_of(s.yaw).scale(s.speed)
-        .GoUp => s.vel = gorecore.math3.Vec3.new(0.0, s.speed, 0.0)
-        .GoDown => s.vel = gorecore.math3.Vec3.new(0.0, -s.speed, 0.0)
+        .KeyDown(ch) => {
+            match ch {
+                119u32 => s.held_w = true
+                97u32 => s.held_a = true
+                115u32 => s.held_s = true
+                100u32 => s.held_d = true
+                113u32 => s.held_q = true
+                101u32 => s.held_e = true
+                _ => {}
+            }
+        }
+        .KeyUp(ch) => {
+            match ch {
+                119u32 => s.held_w = false
+                97u32 => s.held_a = false
+                115u32 => s.held_s = false
+                100u32 => s.held_d = false
+                113u32 => s.held_q = false
+                101u32 => s.held_e = false
+                _ => {}
+            }
+        }
         .YawLeft => s.yaw += 0.12
         .YawRight => s.yaw -= 0.12
         .PitchUp => s.pitch = clamp_pitch(s.pitch - 0.06)
         .PitchDown => s.pitch = clamp_pitch(s.pitch + 0.06)
         .LookDown(x, y) => {
-            s.dragging = true
-            s.last_x = x
-            s.last_y = y
+            if s.capturing {
+                s = released(s)
+                cmds.focus(ui.Id.none())
+            } else {
+                s.capturing = true
+                s.last_x = x
+                s.last_y = y
+                cmds.focus(ui.key("root").child("viewport"))
+            }
         }
         .LookMove(x, y) => {
-            if s.dragging {
+            if s.capturing {
                 s.yaw -= (x - s.last_x) * 0.005
                 s.pitch = clamp_pitch(s.pitch + (y - s.last_y) * 0.005)
                 s.last_x = x
                 s.last_y = y
             }
         }
-        .LookUp => s.dragging = false
+        .LookBlur => s = released(s)
         .Wheel(dy) => {
             s.speed = if dy < 0.0 { s.speed * 1.15 } else { s.speed * 0.87 }
             if s.speed < 0.5 { s.speed = 0.5 }
@@ -172,11 +230,16 @@ fn on(mut s: gorecore.main.State, move msg: gorecore.main.Msg, move cmds: ui.Cmd
             s.pos = home.pos
             s.yaw = home.yaw
             s.pitch = home.pitch
-            s.vel = home.vel
+            s.held_w = false
+            s.held_a = false
+            s.held_s = false
+            s.held_d = false
+            s.held_q = false
+            s.held_e = false
         }
     }
     // One shared 16 ms tick chain drives cube spin and camera motion.
-    if !s.tick_active && (s.spinning || s.vel.len() > 0.01) {
+    if !s.tick_active && (s.spinning || s.held_w || s.held_a || s.held_s || s.held_d || s.held_q || s.held_e) {
         s.tick_active = true
         cmds.after(std.time.millis(16), .Tick)
     }

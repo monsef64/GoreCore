@@ -74,6 +74,23 @@ pub fn project(cam: gorecore.render.Cam, p: gorecore.math3.Vec3) -> (ui.canvas.P
     (ui.canvas.Pt.new(sx, sy), d)
 }
 
+/// Segments closer than this depth to the camera are clipped away.
+priv const NEAR: f32 = 0.8
+
+/// Clips world segment `a`-`b` against the camera near plane (depth
+/// >= NEAR): returns the visible portion, or .None when both ends are
+/// behind. Without this, whole grid lines pop in and out as an endpoint
+/// crosses the near plane while flying.
+pub fn clip_segment(cam: gorecore.render.Cam, a: gorecore.math3.Vec3, b: gorecore.math3.Vec3) -> Option<(gorecore.math3.Vec3, gorecore.math3.Vec3)> {
+    let da: f32 = gorecore.render.depth_of(cam, a)
+    let db: f32 = gorecore.render.depth_of(cam, b)
+    if da < gorecore.render.NEAR && db < gorecore.render.NEAR { return .None }
+    if da >= gorecore.render.NEAR && db >= gorecore.render.NEAR { return .Some((a, b)) }
+    let t: f32 = (gorecore.render.NEAR - da) / (db - da)
+    let p = a.add(b.sub(a).scale(t))
+    if da < gorecore.render.NEAR { .Some((p, b)) } else { .Some((a, p)) }
+}
+
 /// Draws the 32 x 32 grid on the height-0 plane: 33 lines each way, 66 strokes
 /// in all. The two centre lines are the axes through the origin: X in red
 /// (running along X at z = 0), Z in teal (running along Z at x = 0).
@@ -89,16 +106,26 @@ pub fn draw_grid(cam: gorecore.render.Cam, mut c: ui.canvas.Ctx) {
         let style_z = if i == 16u64 { z_axis } else { minor }
         let a1 = gorecore.math3.Vec3.new(t, h, -half)
         let b1 = gorecore.math3.Vec3.new(t, h, half)
-        let (pa, da) = gorecore.render.project(cam, a1)
-        let (pb, db) = gorecore.render.project(cam, b1)
-        if da >= 0.75 && db >= 0.75 { c.line(pa, pb, style_z) }
+        match gorecore.render.clip_segment(cam, a1, b1) {
+            .Some((ca, cb)) => {
+                let (pa, _da) = gorecore.render.project(cam, ca)
+                let (pb, _db) = gorecore.render.project(cam, cb)
+                c.line(pa, pb, style_z)
+            }
+            .None => {}
+        }
         // Line parallel to X at z = t (the X axis itself when i == 16).
         let style_x = if i == 16u64 { x_axis } else { minor }
         let a2 = gorecore.math3.Vec3.new(-half, h, t)
         let b2 = gorecore.math3.Vec3.new(half, h, t)
-        let (pc, dc) = gorecore.render.project(cam, a2)
-        let (pd, dd) = gorecore.render.project(cam, b2)
-        if dc >= 0.75 && dd >= 0.75 { c.line(pc, pd, style_x) }
+        match gorecore.render.clip_segment(cam, a2, b2) {
+            .Some((ca, cb)) => {
+                let (pc, _dc) = gorecore.render.project(cam, ca)
+                let (pd, _dd) = gorecore.render.project(cam, cb)
+                c.line(pc, pd, style_x)
+            }
+            .None => {}
+        }
     }
 }
 
@@ -148,12 +175,39 @@ pub fn draw_cube(cam: gorecore.render.Cam, angle: f32, mut c: ui.canvas.Ctx) {
             let w1 = gorecore.scene.cube_corner(gorecore.scene.face_corner(f, 1u64), angle)
             let w2 = gorecore.scene.cube_corner(gorecore.scene.face_corner(f, 2u64), angle)
             let w3 = gorecore.scene.cube_corner(gorecore.scene.face_corner(f, 3u64), angle)
-            let (q0, _d0) = gorecore.render.project(cam, w0)
-            let (q1, _d1) = gorecore.render.project(cam, w1)
-            let (q2, _d2) = gorecore.render.project(cam, w2)
-            let (q3, _d3) = gorecore.render.project(cam, w3)
-            c.tri_solid(q0, q1, q2, ink, 0u32)
-            c.tri_solid(q0, q2, q3, ink, 0u32)
+            // Clip the quad against the near plane (Sutherland-Hodgman,
+            // one half-space), then fan-triangulate: up close, faces are
+            // cut cleanly instead of streaking to the dummy projection.
+            let quad: [gorecore.math3.Vec3; 4] = [w0, w1, w2, w3]
+            let poly: [gorecore.math3.Vec3; 8] = [w0, w0, w0, w0, w0, w0, w0, w0]
+            let count: u64 = 0u64
+            for k in 0..4u64 {
+                let nxt_ix: u64 = if k == 3u64 { 0u64 } else { k + 1u64 }
+                let cur = quad[k]
+                let nxt = quad[nxt_ix]
+                let dcur: f32 = gorecore.render.depth_of(cam, cur)
+                let dnxt: f32 = gorecore.render.depth_of(cam, nxt)
+                let cur_in: bool = dcur >= gorecore.render.NEAR
+                let nxt_in: bool = dnxt >= gorecore.render.NEAR
+                if cur_in {
+                    poly[count] = cur
+                    count += 1u64
+                }
+                if cur_in != nxt_in {
+                    let t: f32 = (gorecore.render.NEAR - dcur) / (dnxt - dcur)
+                    poly[count] = cur.add(nxt.sub(cur).scale(t))
+                    count += 1u64
+                }
+            }
+            if count >= 3u64 {
+                let last: u64 = count - 1u64
+                let (p0, _e0) = gorecore.render.project(cam, poly[0u64])
+                for i in 1..last {
+                    let (pi, _ei) = gorecore.render.project(cam, poly[i])
+                    let (pj, _ej) = gorecore.render.project(cam, poly[i + 1u64])
+                    c.tri_solid(p0, pi, pj, ink, 0u32)
+                }
+            }
         }
     }
 }
