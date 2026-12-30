@@ -1,18 +1,26 @@
-/// Gore Core camera tests: the default camera sees the height-0 plane in
-/// front of it. Run with `blood test`.
+/// Gore Core freecam tests: the default camera position sees the height-0
+/// plane in front of it, and the yaw/pitch basis is right-handed. Run with
+/// `blood test`.
 namespace gorecore.render_tests
 
-test "default camera looks at the origin from 24 units" {
-    let target = gorecore.math3.Vec3.new(0.0, 0.8, 0.0)
-    let cam = gorecore.render.camera(target, 24.0, 0.65, 0.42)
+test "default freecam position looks at the origin from 24 units" {
+    let pos = gorecore.math3.Vec3.new(13.2621, 10.5863, 17.4455)
+    let cam = gorecore.render.camera_from(pos, 0.65, 0.42)
     let d = gorecore.render.depth_of(cam, gorecore.math3.Vec3.new(0.0, 0.0, 0.0))
     assert d > 20.0 && d < 28.0
 }
 
 test "projecting a far ground corner stays in front of the camera" {
-    let target = gorecore.math3.Vec3.new(0.0, 0.8, 0.0)
-    let cam = gorecore.render.camera(target, 24.0, 0.65, 0.42)
+    let pos = gorecore.math3.Vec3.new(13.2621, 10.5863, 17.4455)
+    let cam = gorecore.render.camera_from(pos, 0.65, 0.42)
     let corner = gorecore.math3.Vec3.new(-16.0, 0.0, -16.0)
     let (_p, d) = gorecore.render.project(cam, corner)
     assert d > 0.75
+}
+
+test "forward and right basis at yaw 0 pitch 0" {
+    let f = gorecore.render.forward(0.0, 0.0)
+    let r = gorecore.render.right_of(0.0)
+    assert f.x == 0.0 && f.y == 0.0 && (f.z + 1.0).abs() < 0.001
+    assert (r.x - 1.0).abs() < 0.001 && r.y == 0.0 && r.z.abs() < 0.001
 }

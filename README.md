@@ -7,7 +7,7 @@ height 0 is the XZ ground plane.
 
 The first milestone is a native Blood window (`gorecore.main`) showing a
 **32×32 grid on the height-0 plane** with a **2×2×2 cube resting at the origin** —
-an orbiting perspective camera, red/teal centre axes, and a Lambert-shaded cube
+a freecam (WASD + mouse-look), red/teal centre axes, and a Lambert-shaded cube
 you can spin.
 
 | File | What it is |
@@ -42,14 +42,15 @@ blood test                # scene + camera unit tests
 blood build gorecore.main.main -o gorecore   # standalone binary
 ```
 
-Controls: **Space** spin cube on/off · **Left/Right** orbit · **Up/Down** pitch ·
-**R** reset camera · **Esc** quit. The spin toggle button does the same as Space.
+Freecam controls: **WASD** fly · **Q/E** down/up · **drag mouse** or **arrow keys** to look ·
+**wheel** fly speed · **Space** spin cube on/off · **R** reset camera · **Esc** quit.
+(The spin toggle button does the same as Space.)
 
 ### Browser preview
 
 Open `preview/index.html` in a browser (or serve the repo, e.g.
 `python3 -m http.server`). It draws the exact same scene with the same camera
-math — drag to orbit, scroll to zoom. Note the native window is the real build;
+math — drag to look, WASD to fly, wheel for speed. Note the native window is the real build;
 the preview exists so the scene can be eyeballed anywhere.
 
 ## Engine stack
@@ -59,6 +60,7 @@ the preview exists so the scene can be eyeballed anywhere.
 ## Next steps
 
 - Segment clipping at the near plane (grid lines currently pop out when an endpoint crosses behind the camera).
-- Mouse-drag orbiting in the native window (`View.on_input`), then fly/walk FPS controls.
+- Walk-mode FPS controller (gravity/collision on the height-0 plane) built on the freecam;
+  pointer-lock mouselook if the `ui` host gains it.
 - Replace the `ui.canvas` software painter (256-stroke / 128-triangle box limits)
   with the GPU renderer (`bgpu` + `bbox3d`) from the tech-stack doc.

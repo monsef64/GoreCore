@@ -23,21 +23,28 @@ pub struct Cam {
     cy: f32
 }
 
-/// Orbit camera looking at `target` from `dist` units away: `yaw` radians
-/// around the height axis, `pitch` radians above the ground plane.
-/// `focal` is (VIEW_H / 2) / tan(27.5 deg), a 55 degree vertical FOV.
-pub fn camera(target: gorecore.math3.Vec3, dist: f32, yaw: f32, pitch: f32) -> gorecore.render.Cam {
+/// View direction for a freecam at `yaw`/`pitch` (radians): `yaw` rotates
+/// around the height (Y) axis, `pitch` positive looks down. At yaw 0 the
+/// camera looks along -Z. Unit length.
+pub fn forward(yaw: f32, pitch: f32) -> gorecore.math3.Vec3 {
     let cp: f32 = std.f32.cos(pitch)
-    let offset = gorecore.math3.Vec3.new(
-        dist * cp * std.f32.sin(yaw),
-        dist * std.f32.sin(pitch),
-        dist * cp * std.f32.cos(yaw),
+    gorecore.math3.Vec3.new(
+        -std.f32.sin(yaw) * cp,
+        -std.f32.sin(pitch),
+        -std.f32.cos(yaw) * cp,
     )
-    let pos = target.add(offset)
-    let fwd0 = target.sub(pos)
-    let fwd = fwd0.normalized()
-    let right0 = fwd.cross(gorecore.math3.Vec3.new(0.0, 1.0, 0.0))
-    let right = right0.normalized()
+}
+
+/// Horizontal right vector for `yaw`: unit length, always in the XZ plane.
+pub fn right_of(yaw: f32) -> gorecore.math3.Vec3 {
+    gorecore.math3.Vec3.new(std.f32.cos(yaw), 0.0, -std.f32.sin(yaw))
+}
+
+/// Freecam at `pos` looking along `yaw`/`pitch`.
+/// `focal` is (VIEW_H / 2) / tan(27.5 deg), a 55 degree vertical FOV.
+pub fn camera_from(pos: gorecore.math3.Vec3, yaw: f32, pitch: f32) -> gorecore.render.Cam {
+    let fwd = gorecore.render.forward(yaw, pitch)
+    let right = gorecore.render.right_of(yaw)
     let up = right.cross(fwd)
     gorecore.render.Cam {
         pos
@@ -152,10 +159,9 @@ pub fn draw_cube(cam: gorecore.render.Cam, angle: f32, mut c: ui.canvas.Ctx) {
 }
 
 /// Paints one frame: the height-0 grid first, then the cube resting on it.
-pub fn paint(yaw: f32, pitch: f32, angle: f32, mut c: ui.canvas.Ctx) {
+pub fn paint(pos: gorecore.math3.Vec3, yaw: f32, pitch: f32, angle: f32, mut c: ui.canvas.Ctx) {
     c.set_clip(ui.Rect.new(0.0, 0.0, gorecore.render.VIEW_W, gorecore.render.VIEW_H))
-    let target = gorecore.math3.Vec3.new(0.0, 0.8, 0.0)
-    let cam = gorecore.render.camera(target, 24.0, yaw, pitch)
+    let cam = gorecore.render.camera_from(pos, yaw, pitch)
     gorecore.render.draw_grid(cam, mut c)
     gorecore.render.draw_cube(cam, angle, mut c)
 }
