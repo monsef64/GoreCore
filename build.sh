@@ -12,6 +12,7 @@
 #   ./build.sh -o PATH         choose the output binary path
 #   ./build.sh --install-deps  (Linux) apt-install Clang + ui dev libraries
 #   ./build.sh --no-install    never download Blood; fail if it is missing
+#   ./build.sh --offline       pass --offline to blood pkg/test/build
 #   ./build.sh --help
 set -euo pipefail
 
@@ -24,6 +25,7 @@ RUN_AFTER=0
 SKIP_TESTS=0
 NO_INSTALL=0
 INSTALL_DEPS=0
+OFFLINE=0
 
 usage() {
     cat <<'EOF'
@@ -37,6 +39,7 @@ Gore Core build script
   ./build.sh -o PATH         output binary path (default: gorecore / gorecore-dev)
   ./build.sh --install-deps  Linux only: apt install Clang 19 + ui dev libraries
   ./build.sh --no-install    fail instead of downloading Blood if it is missing
+  ./build.sh --offline       pass --offline to blood pkg lock / test / build
   -h, --help                 show this help
 
 If `blood` is not installed, the official installer is fetched
@@ -54,6 +57,7 @@ while [ $# -gt 0 ]; do
         --skip-tests) SKIP_TESTS=1 ;;
         --no-install) NO_INSTALL=1 ;;
         --install-deps) INSTALL_DEPS=1 ;;
+        --offline) OFFLINE=1 ;;
         -o|--output)
             [ $# -ge 2 ] || { echo "error: -o/--output needs a path" >&2; exit 2; }
             OUT="$2"; OUT_SET=1; shift ;;
@@ -147,13 +151,21 @@ check_platform
 
 log "Blood: $(blood --version 2>/dev/null | head -n 1 || echo unknown)"
 
+OFFLINE_FLAG=()
+[ "$OFFLINE" = 1 ] && OFFLINE_FLAG=(--offline)
+
+# A fresh clone has no package.lock; blood test/build refuse external deps
+# ('ui') until `blood pkg lock` resolves them. Always lock first (idempotent).
+log "Locking package dependencies (blood pkg lock${OFFLINE_FLAG[*]:+ ${OFFLINE_FLAG[*]}})"
+blood pkg lock "${OFFLINE_FLAG[@]}"
+
 if [ "$SKIP_TESTS" = 0 ]; then
     log "Running tests (blood test $MODE_FLAG)"
-    blood test "$MODE_FLAG"
+    blood test "$MODE_FLAG" "${OFFLINE_FLAG[@]}"
 fi
 
 log "Building gorecore.main ($MODE) -> $OUT"
-blood build gorecore.main "$MODE_FLAG" -o "$OUT"
+blood build gorecore.main "$MODE_FLAG" -o "$OUT" "${OFFLINE_FLAG[@]}"
 chmod +x "$OUT" 2>/dev/null || true
 
 log "Built $OUT ($(du -h "$OUT" 2>/dev/null | cut -f1))"
